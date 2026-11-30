@@ -260,6 +260,8 @@ CREATE TABLE IF NOT EXISTS registrations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   activity_id INTEGER NOT NULL,
   occurrence_id INTEGER,
+  -- 2026-11-27 自定义活动套餐：下单时锁定所属套餐，历史报名为 NULL（兼容旧数据）。
+  package_id INTEGER,
   club_id INTEGER NOT NULL,
   user_id INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'paid',
@@ -630,6 +632,25 @@ CREATE TABLE IF NOT EXISTS ai_usage_records (
 
 CREATE INDEX IF NOT EXISTS idx_ai_usage_club_created ON ai_usage_records(club_id, created_at DESC);
 
+-- 2026-11-27 自定义活动套餐 / 项目：一场活动可设 A/B/C 多个套餐，
+-- 每个套餐各有自己的团期与价格。package_id 为空的团期视为「通用团期」，
+-- 老活动全部落在这类，C 端体验与改造前完全一致。
+CREATE TABLE IF NOT EXISTS activity_packages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  club_id INTEGER NOT NULL,
+  activity_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  note TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(activity_id) REFERENCES activities(id),
+  FOREIGN KEY(club_id) REFERENCES clubs(id)
+);
+CREATE INDEX IF NOT EXISTS idx_activity_packages_activity ON activity_packages(activity_id,sort_order,id);
+
 CREATE TABLE IF NOT EXISTS activity_occurrences (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   activity_id INTEGER NOT NULL,
@@ -641,6 +662,8 @@ CREATE TABLE IF NOT EXISTS activity_occurrences (
   sold INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'open',
   label TEXT,
+  -- 归属套餐；NULL = 通用团期（旧数据与「不启用套餐」的活动都走这条）
+  package_id INTEGER,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(activity_id) REFERENCES activities(id),
   FOREIGN KEY(club_id) REFERENCES clubs(id)

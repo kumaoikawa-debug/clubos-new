@@ -201,6 +201,13 @@ def _run_compat_migrations(c):
     # 2026-11-10 营地模块：俱乐部「经营业态开关」（首页/活动/营地/业务介绍）。
     # 4 个开关合一组，作为前端 tab 显隐 + 后台「营地经营」栏目显隐的单一数据源。
     _ensure_column(c,'clubs','module_switches_json','module_switches_json TEXT')
+    # 2026-11-27 自定义活动套餐：旧库补列（新库由 schema.sql 直接建表）。
+    # package_id 为空的团期 / 报名保持旧语义（通用团期），存量数据零迁移即可用。
+    _ensure_column(c,'activity_occurrences','package_id','package_id INTEGER')
+    _ensure_column(c,'registrations','package_id','package_id INTEGER')
+    # 索引必须排在补列之后：旧库的 activity_occurrences 此时才有 package_id，
+    # 放在 schema.sql 的 executescript 阶段会因「no such column」直接崩在 init_db。
+    c.execute('CREATE INDEX IF NOT EXISTS idx_activity_occurrences_package ON activity_occurrences(package_id,start_at)')
     # 营地房态覆盖表补 camp_id（多营地各自房态）；新库由 schema.sql 直接建，旧库靠这里补列。
     _ensure_column(c,'camp_pitch_status','camp_id','camp_id INTEGER NOT NULL DEFAULT 0')
     # 2026-11-11 营地 v3：统一商品订单 + 会员权益打通 + 商品详情增强。

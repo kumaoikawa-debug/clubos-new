@@ -72,11 +72,11 @@ function renderModSw(){
     <span class="ca-sw__track"></span></label>`;
   box.innerHTML=`<div class="ca"><div class="ca-sw-grid">
       ${sw('home','首页','关闭后 C 端不显示首页信息流')}
-      ${sw('activity','活动经营','俱乐部发布活动 / 报名，与营地互斥')}
-      ${sw('camp','营地经营','营位房态 / 场地预订 / 装备租赁，与活动互斥')}
+      ${sw('activity','活动经营','俱乐部发布活动 / 报名，可与营地同时经营')}
+      ${sw('camp','营地经营','营位房态 / 场地预订 / 装备租赁，可与活动同时经营')}
       ${sw('bizIntro','业务介绍','C 端「户外能力」板块')}
     </div>
-    <div class="ca-sw__mut">营地与活动共用 C 端同一个导航槽：开启其中一个会自动关闭另一个。切换后 C 端刷新即生效。</div>
+    <div class="ca-sw__mut">活动经营与营地经营互不冲突，可同时开启；C 端会同时显示「活动」与「营地」两个入口。切换后刷新即生效。</div>
     <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
       <button class="ca-btn" type="button" onclick="saveModSw()">保存开关</button>
       <span style="font-size:11.5px;color:#8a9a90" id="modswTip"></span>
@@ -85,8 +85,7 @@ function renderModSw(){
 window.modSwToggle=function(key,on){
   if(!MODSW)MODSW={home:true,activity:true,camp:false,bizIntro:true};
   MODSW[key]=!!on;
-  if(key==='camp'&&on){MODSW.activity=false;refreshModSwChecks();toast('已开启营地，活动自动关闭（二者共用一个 tab）');}
-  if(key==='activity'&&on){MODSW.camp=false;refreshModSwChecks();toast('已开启活动，营地自动关闭（二者共用一个 tab）');}
+  /* 2026-11-27：取消业态互斥。一个俱乐部可同时做活动与营地，开关各自独立，互不关闭。 */
   document.querySelectorAll('#modswForm .ca-sw').forEach(l=>l.classList.toggle('on',!!MODSW[l.getAttribute('data-sw')]));
 };
 function refreshModSwChecks(){

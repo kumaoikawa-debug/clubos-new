@@ -1,7 +1,67 @@
 /* Club-facing primary actions use structured forms; all writes still use v0.25 protected APIs. */
 (function(){if(uxPage()!=='club')return;
 const post=(p,d)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}),patch=(p,d)=>api(p,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
-window.quickAddOccurrence=async id=>uxTask(async()=>{const d=await uxForm({title:'为活动新增团期',subtitle:'点选出发日期与时间，可一键套用常用出发时间；显示名称留空会按日期自动生成，之后可随时修改。',fields:[{name:'startAt',label:'出发日期与时间',type:'datetime',required:true,full:true,value:'',timeChips:['07:00','08:00','09:00','13:00','14:00','19:00']},{name:'endAt',label:'结束日期与时间（多日行程选填）',type:'datetime',full:true,value:'',timeChips:['12:00','17:00','18:00','19:00','20:00'],help:'两天以上的行程填返程日期，如 10月1日～10月5日；单日团留空即可。',validate:(v,dd)=>(!v||v>dd.startAt)?'':'结束时间必须晚于出发时间（多日行程请检查日期）'},{name:'price',label:'单人价格（元）',type:'number',min:0,step:.01,required:true,value:498},{name:'capacity',label:'人数名额',type:'number',min:1,step:1,required:true,value:30},{name:'label',label:'团期显示名称（可选）',full:true,placeholder:'留空自动生成，例如：11月7日 周六团'}],submitText:'新增团期'});if(!d)return;if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(d.startAt)){toast('请选择出发日期和时间');return}const endAt=(d.endAt||'').trim();if(endAt){if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(endAt)){toast('结束日期和时间没有选完整');return}if(endAt<=d.startAt){toast('结束时间必须晚于出发时间（多日行程请检查日期）');return}}let label=(d.label||'').trim();if(!label){const m=/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(d.startAt);const dt=new Date(d.startAt.replace(' ','T'));const wd=['周日','周一','周二','周三','周四','周五','周六'][dt.getDay()];label=Number(m[2])+'月'+Number(m[3])+'日 '+wd+'团';if(endAt){const me=/^(\d{4})-(\d{2})-(\d{2})/.exec(endAt);label=Number(m[2])+'月'+Number(m[3])+'日 ～ '+Number(me[2])+'月'+Number(me[3])+'日 '+wd+'团'}}await post('/api/club/'+CLUB+'/activities/'+id+'/occurrences',Object.assign({startAt:d.startAt,price:d.price,capacity:d.capacity,label},endAt?{endAt}:{}));toast('团期已添加');openActivity(id)});
+/* ===================== 2026-11-27 自定义活动套餐 / 项目 =====================
+   一场活动可设多个套餐（A/B/C…），每个套餐各自带团期与价格。
+   团期仍是报价/下单的唯一依据，套餐只是它的分组 —— 没建套餐的活动完全沿用旧体验。 */
+window.renderPackageSection=(a,aid)=>{
+  const list=(a&&a.packages)||[];
+  const money=v=>'¥'+Number(v||0).toLocaleString('zh-CN');
+  const occRow=o=>{
+    const s=String(o.start_at||'').replace('T',' '),e=o.end_at?String(o.end_at).replace('T',' '):'';
+    const sold=Number(o.sold||0),cap=Number(o.capacity||0);
+    return `<div class="pkg-occ"><span>${esc(s||'待定')}${e?' ～ '+esc(e):''}</span><b>${money(o.price)} / 人</b><span class="dim">已售 ${sold}/${cap}</span><button type="button" class="act-op" onclick="editOccurrence(${aid},${o.id})">改时间 / 价格</button><button type="button" class="act-op act-op--danger" onclick="deleteOccurrence(${aid},${o.id})">删除</button></div>`;
+  };
+  const card=p=>{
+    const off=String(p.status||'open')!=='open';
+    return `<div class="pkg-card" style="border:1px solid #e6ece9;border-radius:14px;padding:14px;margin-bottom:10px;background:#fff">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <b style="font-size:14px">${esc(p.name||'未命名套餐')}</b>
+        ${p.is_default?'<span class="tag">默认</span>':''}${off?'<span class="tag orange">已停售</span>':''}
+        <span style="flex:1"></span>
+        <button type="button" class="act-op" onclick="savePackage(${aid},${p.id})">编辑</button>
+        ${p.is_default?'':`<button type="button" class="act-op" onclick="setDefaultPackage(${aid},${p.id})">设为默认</button>`}
+        <button type="button" class="act-op act-op--danger" onclick="removePackage(${aid},${p.id})">删除</button>
+      </div>
+      ${p.note?`<div style="font-size:12px;color:#7b8b84;margin-top:5px">${esc(p.note)}</div>`:''}
+      <div style="margin-top:10px">${(p.occurrences||[]).map(occRow).join('')||'<div class="empty" style="padding:8px 0">这个套餐还没有团期</div>'}</div>
+      <button type="button" class="btn secondary" style="margin-top:8px" onclick="quickAddOccurrence(${aid},${p.id})">＋ 给这个套餐加团期</button>
+    </div>`;
+  };
+  return `<div class="card section" id="sec-pkg"><div class="panel-title"><h3>活动套餐 / 项目（可自定义）</h3><button class="btn secondary" onclick="savePackage(${aid},0)">＋ 添加套餐</button></div>
+    <div style="font-size:12px;color:#7b8b84;margin-bottom:12px">例：A 套餐 1998 元、B 套餐 1298 元；每个套餐下各自添加团期与价格。顾客报名时先选套餐、再选该套餐的日期。不建套餐时，下面的团期照常使用。</div>
+    ${list.map(card).join('')||'<div class="empty">还没有自定义套餐，当前所有团期都是通用团期。</div>'}</div>`;
+};
+window.savePackage=async(aid,pid)=>uxTask(async()=>{
+  const a=await api('/api/club/'+CLUB+'/activities/'+aid);
+  const p=((a&&a.packages)||[]).find(x=>Number(x.id)===Number(pid));
+  const d=await uxForm({title:p?'编辑套餐':'新增活动套餐',subtitle:'套餐名会直接展示给报名顾客；团期与价格在每个套餐里单独添加。',
+    fields:[{name:'name',label:'套餐名称',type:'text',required:true,full:true,value:p?p.name:'',placeholder:'例如：A 套餐 · 轻徒步 / B 套餐 · 含住宿'},
+            {name:'note',label:'套餐说明（可选）',type:'text',full:true,value:p?p.note:'',placeholder:'这个套餐包含什么、和别的套餐差在哪'},
+            {name:'isDefault',label:'设为默认选中',type:'select',required:true,full:true,value:p?(p.is_default?'1':'0'):'0',
+             options:[{value:'0',label:'否'},{value:'1',label:'是'}]},
+            {name:'status',label:'报名状态',type:'select',required:true,full:true,value:p?(p.status||'open'):'open',
+             options:[{value:'open',label:'开放报名'},{value:'closed',label:'暂停报名（C 端不显示）'}]}],
+    submitText:p?'保存套餐':'创建套餐'});
+  if(!d)return;
+  const body={name:d.name,note:d.note,isDefault:d.isDefault==='1',status:d.status};
+  if(p)await api('/api/club/'+CLUB+'/packages/'+pid,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  else await post('/api/club/'+CLUB+'/activities/'+aid+'/packages',body);
+  toast(p?'套餐已保存':'套餐已创建');openActivity(aid);
+});
+window.setDefaultPackage=async(aid,pid)=>uxTask(async()=>{
+  await api('/api/club/'+CLUB+'/packages/'+pid,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({isDefault:true})});
+  toast('已设为默认套餐');openActivity(aid);
+});
+window.removePackage=async(aid,pid)=>uxTask(async()=>{
+  const a=await api('/api/club/'+CLUB+'/activities/'+aid);
+  const p=((a&&a.packages)||[]).find(x=>Number(x.id)===Number(pid));
+  if(!await uxConfirm({title:'删除套餐',message:'确定删除「'+String(p&&p.name||'该套餐')+'」？套餐下还有团期时不能直接删除，需要先把团期移走或删掉。',confirmText:'删除套餐',danger:true}))return;
+  await api('/api/club/'+CLUB+'/packages/'+pid,{method:'DELETE'});
+  toast('套餐已删除');openActivity(aid);
+});
+
+window.quickAddOccurrence=async(id,pid)=>uxTask(async()=>{const d=await uxForm({title:'为活动新增团期',subtitle:'点选出发日期与时间，可一键套用常用出发时间；显示名称留空会按日期自动生成，之后可随时修改。',fields:[{name:'startAt',label:'出发日期与时间',type:'datetime',required:true,full:true,value:'',timeChips:['07:00','08:00','09:00','13:00','14:00','19:00']},{name:'endAt',label:'结束日期与时间（多日行程选填）',type:'datetime',full:true,value:'',timeChips:['12:00','17:00','18:00','19:00','20:00'],help:'两天以上的行程填返程日期，如 10月1日～10月5日；单日团留空即可。',validate:(v,dd)=>(!v||v>dd.startAt)?'':'结束时间必须晚于出发时间（多日行程请检查日期）'},{name:'price',label:'单人价格（元）',type:'number',min:0,step:.01,required:true,value:498},{name:'capacity',label:'人数名额',type:'number',min:1,step:1,required:true,value:30},{name:'label',label:'团期显示名称（可选）',full:true,placeholder:'留空自动生成，例如：11月7日 周六团'}],submitText:'新增团期'});if(!d)return;if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(d.startAt)){toast('请选择出发日期和时间');return}const endAt=(d.endAt||'').trim();if(endAt){if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(endAt)){toast('结束日期和时间没有选完整');return}if(endAt<=d.startAt){toast('结束时间必须晚于出发时间（多日行程请检查日期）');return}}let label=(d.label||'').trim();if(!label){const m=/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(d.startAt);const dt=new Date(d.startAt.replace(' ','T'));const wd=['周日','周一','周二','周三','周四','周五','周六'][dt.getDay()];label=Number(m[2])+'月'+Number(m[3])+'日 '+wd+'团';if(endAt){const me=/^(\d{4})-(\d{2})-(\d{2})/.exec(endAt);label=Number(m[2])+'月'+Number(m[3])+'日 ～ '+Number(me[2])+'月'+Number(me[3])+'日 '+wd+'团'}}await post('/api/club/'+CLUB+'/activities/'+id+'/occurrences',Object.assign({startAt:d.startAt,price:d.price,capacity:d.capacity,label},endAt?{endAt}:{},pid?{packageId:Number(pid)}:{}));toast('团期已添加');openActivity(id)});
 /* 改团期：此前只有「添加团期」，没有任何地方能改已生成团期的时间与价格
    （首发团期是创建活动时自动生成的，老板想调档期/调价/调名额只能删掉活动重做，
    用户 2026-10-07 截图实证）。这里补上编辑入口，并且坚持在**同一个表单里**

@@ -89,7 +89,7 @@ const CP_ICON={
   phone:_svg('<path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z"/>')
 };
 
-/* ── 经营业态开关：活动 / 营地互斥同槽（唯一数据源） ────────────────────── */
+/* ── 经营业态开关：活动 / 营地各自独立（唯一数据源） ────────────────────── */
 async function applyModuleSwitches(){
   /* BUG-HUB-007：过去 camp.js 依据 module_switches.bizIntro、web-biz.js 依据
      clubs.biz_section 各写一次同一个 nav 按钮的 display，两个 await 谁后完成谁生效，
@@ -105,7 +105,7 @@ async function applyModuleSwitches(){
   const actBtn=document.querySelector('.web-nav button[data-wv="wactivities"]');
   const campBtn=document.querySelector('.web-nav button[data-wv="wcamp"]');
   const abBtn=document.querySelector('.web-nav button[data-wv="wability"]');
-  if(actBtn)actBtn.style.display=(CAMP_SW.activity&&!CAMP_SW.camp)?'':'none';
+  if(actBtn)actBtn.style.display=CAMP_SW.activity?'':'none';
   if(campBtn)campBtn.style.display=CAMP_SW.camp?'':'none';
   const bizOn=!!(biz&&biz.enabled&&(biz.items||[]).length);
   if(abBtn)abBtn.style.display=(CAMP_SW.bizIntro&&bizOn)?'':'none';

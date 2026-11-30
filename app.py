@@ -997,6 +997,7 @@ def get_activity(club_id:int,activity_id:int):
         a=row(c.execute('SELECT * FROM activities WHERE id=? AND club_id=?',(activity_id,club_id)))
         if not a: raise HTTPException(404,'活动不存在')
         occ=rows(c.execute('SELECT * FROM activity_occurrences WHERE activity_id=? AND club_id=? ORDER BY start_at',(activity_id,club_id)))
+        pkgs=rows(c.execute("SELECT * FROM activity_packages WHERE activity_id=? AND club_id=? ORDER BY sort_order,id",(activity_id,club_id)))
         # 能否「换一版」不只看有没有落盘 source：升级前生成的老活动可以用 Activity Master
         # 反推出一份最小原始资料，同样能换叙事/排版，所以判定必须与 _activity_source 一致。
         _src,_origin=_activity_source(a)
@@ -1041,6 +1042,7 @@ def get_activity(club_id:int,activity_id:int):
     a.pop('source_json',None)
     a.pop('activity_master_json',None)
     a['activityMaster']=_master;a['detail']=_detail;a['occurrences']=occ
+    a['packages']=[dict(x,occurrences=[dict(o) for o in occ if int(o.get('package_id') or 0)==int(x['id'])]) for x in pkgs]
     # 活动分类归属（2026-11-06）：后台详情页多选用。
     with conn() as c:
         a['categoryIds']=[int(r['category_id']) for r in rows(c.execute(
@@ -1453,13 +1455,94 @@ def update_activity_participant_policy(club_id:int,activity_id:int,payload:dict=
         except LookupError as e: raise HTTPException(404,str(e))
         except ValueError as e: raise HTTPException(400,str(e))
 
+# ---------------------------------------------------------------------------
+# 2026-11-27 自定义活动套餐 / 项目
+#
+# 一场活动可以有 A / B / C 多个套餐，每个套餐各有自己的团期与价格。
+# 设计纪律：
+#   ① 不碰既有 occurrence_id 报价链路 —— 团期仍是唯一的成交依据，套餐只是它的分组；
+#   ② 套餐为空的活动行为与改造前完全一致（老活动零迁移）；
+#   ③ 套餐下还有团期时不允许删除，避免把在售团期变成「无主团期」。
+# ---------------------------------------------------------------------------
+def _packages_with_occurrences(c, *, club_id:int, activity_id:int):
+    pkgs=rows(c.execute("SELECT * FROM activity_packages WHERE activity_id=? AND club_id=? ORDER BY sort_order,id",(activity_id,club_id)))
+    occs=rows(c.execute("SELECT * FROM activity_occurrences WHERE activity_id=? AND club_id=? ORDER BY start_at",(activity_id,club_id)))
+    return [dict(x,occurrences=[dict(o) for o in occs if int(o.get('package_id') or 0)==int(x['id'])]) for x in pkgs]
+
+@app.get('/api/club/{club_id}/activities/{activity_id}/packages')
+def list_activity_packages(club_id:int,activity_id:int):
+    with conn() as c:
+        if not row(c.execute('SELECT id FROM activities WHERE id=? AND club_id=?',(activity_id,club_id))):
+            raise HTTPException(404,'活动不存在')
+        return _packages_with_occurrences(c,club_id=club_id,activity_id=activity_id)
+
+@app.post('/api/club/{club_id}/activities/{activity_id}/packages')
+def create_activity_package(club_id:int,activity_id:int,payload:dict=Body(...)):
+    name=str(payload.get('name') or '').strip()
+    if not name: raise HTTPException(400,'请填写套餐名称')
+    if len(name)>40: raise HTTPException(400,'套餐名称最多 40 字')
+    with conn() as c:
+        if not row(c.execute('SELECT id FROM activities WHERE id=? AND club_id=?',(activity_id,club_id))):
+            raise HTTPException(404,'活动不存在')
+        nxt=int(c.execute('SELECT COALESCE(MAX(sort_order),0)+1 FROM activity_packages WHERE activity_id=? AND club_id=?',(activity_id,club_id)).fetchone()[0])
+        if payload.get('isDefault'):
+            c.execute('UPDATE activity_packages SET is_default=0 WHERE activity_id=? AND club_id=?',(activity_id,club_id))
+        c.execute("""INSERT INTO activity_packages(club_id,activity_id,name,note,sort_order,is_default,status)
+                     VALUES(?,?,?,?,?,?,?)""",(club_id,activity_id,name,str(payload.get('note') or '').strip()[:200],
+                                               int(payload.get('sortOrder') or nxt),1 if payload.get('isDefault') else 0,
+                                               'closed' if payload.get('status')=='closed' else 'open'))
+        pid=int(c.execute('SELECT last_insert_rowid()').fetchone()[0])
+        out=_packages_with_occurrences(c,club_id=club_id,activity_id=activity_id)
+    return {'id':pid,'packages':out}
+
+@app.patch('/api/club/{club_id}/packages/{package_id}')
+def update_activity_package(club_id:int,package_id:int,payload:dict=Body(...)):
+    with conn() as c:
+        p=row(c.execute('SELECT * FROM activity_packages WHERE id=? AND club_id=?',(package_id,club_id)))
+        if not p: raise HTTPException(404,'套餐不存在')
+        fields={}
+        if 'name' in payload:
+            v=str(payload.get('name') or '').strip()
+            if not v: raise HTTPException(400,'请填写套餐名称')
+            if len(v)>40: raise HTTPException(400,'套餐名称最多 40 字')
+            fields['name']=v
+        if 'note' in payload: fields['note']=str(payload.get('note') or '').strip()[:200]
+        if 'sortOrder' in payload: fields['sort_order']=int(payload.get('sortOrder') or 0)
+        if 'status' in payload:
+            st=str(payload.get('status') or 'open')
+            if st not in ('open','closed'): raise HTTPException(400,'套餐状态只支持 open / closed')
+            fields['status']=st
+        if 'isDefault' in payload:
+            if payload['isDefault']:
+                c.execute('UPDATE activity_packages SET is_default=0 WHERE activity_id=? AND club_id=?',(p['activity_id'],club_id))
+            fields['is_default']=1 if payload['isDefault'] else 0
+        if not fields: raise HTTPException(400,'没有需要更新的字段')
+        c.execute('UPDATE activity_packages SET '+','.join(k+'=?' for k in fields)+',updated_at=CURRENT_TIMESTAMP WHERE id=? AND club_id=?',
+                  (*fields.values(),package_id,club_id))
+        out=_packages_with_occurrences(c,club_id=club_id,activity_id=int(p['activity_id']))
+    return {'ok':True,'packages':out}
+
+@app.delete('/api/club/{club_id}/packages/{package_id}')
+def delete_activity_package(club_id:int,package_id:int):
+    with conn() as c:
+        p=row(c.execute('SELECT * FROM activity_packages WHERE id=? AND club_id=?',(package_id,club_id)))
+        if not p: raise HTTPException(404,'套餐不存在')
+        n=int(c.execute('SELECT COUNT(*) FROM activity_occurrences WHERE package_id=? AND club_id=?',(package_id,club_id)).fetchone()[0])
+        if n: raise HTTPException(409,f'该套餐下还有 {n} 个团期，请先把团期移到别的套餐或删除后再删套餐')
+        c.execute('DELETE FROM activity_packages WHERE id=? AND club_id=?',(package_id,club_id))
+        out=_packages_with_occurrences(c,club_id=club_id,activity_id=int(p['activity_id']))
+    return {'ok':True,'packages':out}
+
 @app.post('/api/club/{club_id}/activities/{activity_id}/occurrences')
 def add_occurrence(club_id:int,activity_id:int,payload:dict=Body(...)):
     with conn() as c:
         a=row(c.execute('SELECT id FROM activities WHERE id=? AND club_id=?',(activity_id,club_id)))
         if not a: raise HTTPException(404,'活动不存在')
-        c.execute('INSERT INTO activity_occurrences(activity_id,club_id,start_at,end_at,price,capacity,status,label) VALUES(?,?,?,?,?,?,?,?)',(
-            activity_id,club_id,payload['startAt'],payload.get('endAt'),float(payload.get('price',0)),int(payload.get('capacity',0)),payload.get('status','open'),payload.get('label','团期')))
+        _pid=int(payload.get('packageId') or 0)
+        if _pid and not row(c.execute('SELECT id FROM activity_packages WHERE id=? AND club_id=? AND activity_id=?',(_pid,club_id,activity_id))):
+            raise HTTPException(400,'套餐不存在或不属于该活动')
+        c.execute('INSERT INTO activity_occurrences(activity_id,club_id,start_at,end_at,price,capacity,status,label,package_id) VALUES(?,?,?,?,?,?,?,?,?)',(
+            activity_id,club_id,payload['startAt'],payload.get('endAt'),float(payload.get('price',0)),int(payload.get('capacity',0)),payload.get('status','open'),payload.get('label','团期'),_pid or None))
         oid=int(c.execute('SELECT last_insert_rowid()').fetchone()[0])
         _sync_activity_price_from_occurrences(c,club_id=club_id,activity_id=activity_id)
     return {'id':oid}
@@ -1535,6 +1618,11 @@ def update_occurrence(club_id:int,occurrence_id:int,payload:dict=Body(...)):
             fields['capacity']=cap
         if 'label' in payload:
             fields['label']=str(payload.get('label') or '').strip() or None
+        if 'packageId' in payload:
+            _pid=int(payload.get('packageId') or 0)
+            if _pid and not row(c.execute('SELECT id FROM activity_packages WHERE id=? AND club_id=? AND activity_id=?',(_pid,club_id,o['activity_id']))):
+                raise HTTPException(400,'套餐不存在或不属于该活动')
+            fields['package_id']=_pid or None
         if 'status' in payload:
             st=str(payload.get('status') or '').strip()
             if st not in ('open','closed','cancelled'): raise HTTPException(400,'团期状态只支持 open / closed / cancelled')
@@ -9696,11 +9784,18 @@ def public_activity(activity_id:int, user_id:int|None=None):
     with conn() as c:
         a=row(c.execute('SELECT * FROM activities WHERE id=? AND status="published"',(activity_id,)))
         occ=rows(c.execute('SELECT *,MAX(capacity-sold,0) remaining FROM activity_occurrences WHERE activity_id=? AND status="open" ORDER BY start_at',(activity_id,)))
+        pkgs=rows(c.execute("SELECT * FROM activity_packages WHERE activity_id=? AND status='open' ORDER BY sort_order,id",(activity_id,)))
     if not a: raise HTTPException(404,'活动不存在或未发布')
     if IS_PROD and club_or_404(int(a['club_id']))['status']!='active':raise HTTPException(404,'not found')
     _pub_src,_pub_origin=_activity_source(a)
     a.pop('source_json',None)   # 原始资料属俱乐部内部资料，C 端一律不下发
     a['activityMaster']=_repair_master_media(jload(a.pop('activity_master_json'),{}),_pub_src);a['detail']=jload(a.pop('detail_json'),{});a['occurrences']=occ
+    # 2026-11-27 自定义套餐：C 端按「套餐 → 该套餐的团期」两层选择。
+    # package_id 为空的团期不塞进任何套餐，仍留在顶层 occurrences，保证老活动体验零变化。
+    a['packages']=[{'id':int(x['id']),'name':str(x.get('name') or ''),'note':str(x.get('note') or ''),
+                    'sortOrder':int(x.get('sort_order') or 0),'isDefault':bool(x.get('is_default')),
+                    'occurrences':[dict(o) for o in occ if int(o.get('package_id') or 0)==int(x['id'])]}
+                   for x in pkgs]
     # ★ 成本闸门（2026-10-06）：C 端是顾客视角，成本底价/内部报价一律不可见。
     # 解析期已不再把成本喂给模型、出口也已清洗，这里再兜底一遍 —— 确保**库里已存在的老活动**
     # （改代码前生成、master 里还留着 人均费用/合计（未含税）/price=3806.55 的那批）也不泄露。
@@ -9760,7 +9855,7 @@ def public_activity(activity_id:int, user_id:int|None=None):
     a['updatedAt']=a.get('updated_at')
     if IS_PROD:
         # Public activity is not a dump of private activity_master_json (internalData).
-        a={k:v for k,v in a.items() if k in ('id','club_id','title','event_date','location','price','capacity','status','cover','activityMaster','detail','occurrences','pointsPolicy','refundPolicy','participantPolicy','gearRecommendations','leaders','detailVersionId','updatedAt','insuranceCoverageWan')}
+        a={k:v for k,v in a.items() if k in ('id','club_id','title','event_date','location','price','capacity','status','cover','activityMaster','detail','occurrences','pointsPolicy','refundPolicy','participantPolicy','gearRecommendations','leaders','detailVersionId','updatedAt','insuranceCoverageWan','packages')}
         # 领队白名单：与 _public_leaders 同一条脱敏纪律（手机号/内部备注绝不下发），
         # 但展示所需的字段要全部放行，否则前端卡片会变成「静态不可点」—— leaderId 没了就打不开
         # 领队主页、years_exp/cert_verified/rating 没了就少印年限/资质/评分（用户反馈「领队信息没显示完」）。
@@ -9786,7 +9881,7 @@ def public_activity(activity_id:int, user_id:int|None=None):
         detail=a.get('detail') or {}
         if isinstance(detail,dict):
             a['detail']=sanitize_public_document({k:v for k,v in detail.items() if k in ('blocks','title','summary','subtitle','promoHtml')})
-        safe_occ_keys={'id','activity_id','club_id','start_at','end_at','price','capacity','sold','remaining','status','label','execution'}
+        safe_occ_keys={'id','activity_id','club_id','start_at','end_at','price','capacity','sold','remaining','status','label','execution','package_id'}
         a['occurrences']=[{k:v for k,v in occurrence.items() if k in safe_occ_keys} for occurrence in a['occurrences']]
     return a
 
@@ -9887,7 +9982,8 @@ def _public_price_pending(c, activity_id:int, master:dict|None=None) -> bool:
 def price_quote(activity_id:int,occurrence_id:int=Query(...),user_id:int=1,club_points:int=0,gear_points:int=0,voucher_codes:str='',participant_count:int=1,team_id:int=0,
                 settle:int=Query(0, alias='settle'),
                 use_gift_card:int=Query(0, alias='useGiftCard'),
-                settle_commission:int=Query(0, alias='settleCommission')):
+                settle_commission:int=Query(0, alias='settleCommission'),
+                package_id:int=Query(0, alias='packageId')):
     codes=[x.strip() for x in str(voucher_codes or '').split(',') if x.strip()]
     with conn() as c:
         # #877：活动不存在直接 404，别把不存在的 ID 交给下游报价引擎。
@@ -9897,6 +9993,12 @@ def price_quote(activity_id:int,occurrence_id:int=Query(...),user_id:int=1,club_
         # 也绝不能把成本底价当成售价报出去（这条链路不经过展示层清洗）。
         if _public_price_pending(c, activity_id):
             raise HTTPException(409,'该活动价格待定，请联系俱乐部咨询')
+        if package_id:
+            if not row(c.execute('SELECT id FROM activity_packages WHERE id=? AND activity_id=?',(package_id,activity_id))):
+                raise HTTPException(409,'该套餐不存在或不属于此活动')
+            _oo=row(c.execute('SELECT package_id FROM activity_occurrences WHERE id=? AND activity_id=?',(occurrence_id,activity_id)))
+            if not _oo or int(_oo['package_id'] or 0)!=package_id:
+                raise HTTPException(409,'所选团期不属于该套餐，请重新选择')
         try:
             q=booking_engine.quote(c,activity_id=activity_id,occurrence_id=occurrence_id,user_id=user_id,requested_club_points=club_points,requested_gear_points=gear_points,participant_count=max(1,participant_count))
             # 会员等级活动折扣（2026-10-26）：试算与下单同口径 —— 折扣先于券，券基于折后金额判断门槛。
@@ -10040,6 +10142,12 @@ def create_activity_checkout(request:Request,activity_id:int,payload:dict=Body(.
             raise HTTPException(409,'该活动价格待定，请联系俱乐部咨询')
         occ=row(c.execute('SELECT * FROM activity_occurrences WHERE id=? AND activity_id=? AND status="open"',(occurrence_id,activity_id))) if occurrence_id else None
         if not occ: raise HTTPException(400,'请选择有效团期')
+        _pid=int(payload.get('packageId') or 0)
+        if _pid:
+            if not row(c.execute('SELECT id FROM activity_packages WHERE id=? AND activity_id=?',(_pid,activity_id))):
+                raise HTTPException(409,'该套餐不存在或不属于此活动')
+            if int(occ['package_id'] or 0)!=_pid:
+                raise HTTPException(409,'所选团期不属于该套餐，请重新选择')
         # 微信登录用户（带会员 token）下单归属同一会员；否则回落手机号建号（匿名/手机号流程不变）。
         uid=_member_uid_from_request(request) or user_or_create(c,name,phone)
         c.execute('INSERT OR IGNORE INTO club_members(club_id,user_id) VALUES(?,?)',(a['club_id'],uid))

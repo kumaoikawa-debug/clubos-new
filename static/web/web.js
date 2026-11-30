@@ -4,7 +4,7 @@ function shareUrl(path){
   const sc=new URLSearchParams(location.search).get('sharecode');
   const u=new URL(path,location.origin);if(sc)u.searchParams.set('sharecode',sc);return u.toString();
 }
-let CLUB=Number(new URLSearchParams(location.search).get('club_id')||1),USER=1,PAYER_NAME='林野',PAYER_PHONE='13800000001';let currentAct=null,currentOcc=null,activityVouchers=[],bookingParticipants=[];let ACT_ALL=[],ACT_CAT='all',ACT_REGION='all',ACT_CITY='all',ACT_CITY_LOCATED='',ACT_Q='',MALL_ALL=[],MALL_CAT='全部',MALL_SORT='rec';
+let CLUB=Number(new URLSearchParams(location.search).get('club_id')||1),USER=1,PAYER_NAME='林野',PAYER_PHONE='13800000001';let currentAct=null,currentOcc=null,currentPkg=0,activityVouchers=[],bookingParticipants=[];let ACT_ALL=[],ACT_CAT='all',ACT_REGION='all',ACT_CITY='all',ACT_CITY_LOCATED='',ACT_Q='',MALL_ALL=[],MALL_CAT='全部',MALL_SORT='rec';
 /* ══════════════════════════════════════════════════════════════════════════
    C 端视觉层（配合 static/web/web.css）
    ══════════════════════════════════════════════════════════════════════════ */
@@ -1778,7 +1778,9 @@ let a=await api(`/api/public/activities/${id}?user_id=${Number(USER||1)}`,{cache
    顾客直接点报名就被后端拒，还看不出为什么。全满时留 null，由 signupNow 给出明确提示。 */
 /* 默认选中也要跳过已出发的团期：否则一进详情页按钮就是「立即报名 ¥xxx」，
    顾客点下去才被告知不能报。 */
-currentOcc=(a.occurrences||[]).find(o=>Number(o.remaining||0)>0&&!occExpired(o))||null;
+currentPkg=0;const _pkgs=(a.packages||[]).filter(p=>(p.occurrences||[]).length);
+  if(_pkgs.length){const _def=_pkgs.find(p=>p.isDefault)||_pkgs[0];currentPkg=Number(_def.id)||0;}
+  currentOcc=(currentPkg?(_pkgs.find(p=>Number(p.id)===currentPkg)||{}).occurrences:(a.occurrences||[])).find(o=>o&&Number(o.remaining||0)>0&&!occExpired(o))||null;
 /* 参加人默认带一位：付款人自己（relationToPayer=本人）。
    证件类型默认「身份证」—— 绝大多数参加人是大陆居民；不是的话号码格式校验会
    逼着顾客把类型换成护照/台胞证等（号码按类型校验，选错类型过不去）。 */
@@ -1790,7 +1792,7 @@ function showActivityList(){
   const d=$('#publicDetail');if(d)d.innerHTML='';
   /* 必须一起清掉报名态：改人数/勾积分/换团期都会发出在途的 refreshQuote，
      只清 DOM 不清状态的话，请求回来时会往已被销毁的 #quoteBox 里写，抛错且看不见。 */
-  currentAct=null;currentOcc=null;
+  currentAct=null;currentOcc=null;currentPkg=0;
   history.replaceState({},'',location.pathname);
 }
 function backList(){showActivityList()}
@@ -2489,7 +2491,7 @@ function bookingHtml(a){
     <div id="paxSummary" class="w-pax-summary"></div>
     <div class="w-block__foot">${paxFootText(pp,maxPax,cur)}</div>
     <input type="hidden" id="participantCount" value="${cur}"></div>`;
-  return `<div class="booking-card" id="bookingCard"><div class="eyebrow">BOOK THIS TRIP</div><h2 style="margin:6px 0 2px">选择团期</h2><div class="occ-list" role="radiogroup" aria-label="选择团期">${(a.occurrences||[]).map((o,i)=>occCard(o,i)).join('')||'<div class="notice warn">暂无可报名团期</div>'}</div>${(a.occurrences||[]).length>2?'<div class="occ-hint">← 左右滑动查看全部团期 →</div>':''}${participantArea}${benefitArea}${pointArea}<button type="button" onclick="routeAsk()" style="width:100%;margin:4px 0 12px;padding:12px;border:1px solid var(--line,#e3e8e6);background:#fff;border-radius:12px;color:#1f2a28;font-weight:600;cursor:pointer">有疑问？先咨询这条线路</button><div class="quote-box" id="quoteBox"><div class="sub" style="color:#b8c8c2">正在计算…</div></div><button class="w-submit" type="button" onclick="signupNow()"${currentOcc?'':' disabled'}><span>${currentOcc?'立即报名':'暂无可报名团期'}</span><b id="payHint">—</b></button></div>`
+  return `<div class="booking-card" id="bookingCard"><div class="eyebrow">BOOK THIS TRIP</div><h2 style="margin:6px 0 2px">选择团期</h2><div id="pkgArea">${pkgAreaHtml(a)}</div><div class="occ-list" id="occList" role="radiogroup" aria-label="选择团期">${occListHtml(a)}</div><div id="occHint">${currentBookingOccurrences(a).length>2?'<div class="occ-hint">← 左右滑动查看全部团期 →</div>':''}</div>${participantArea}${benefitArea}${pointArea}<button type="button" onclick="routeAsk()" style="width:100%;margin:4px 0 12px;padding:12px;border:1px solid var(--line,#e3e8e6);background:#fff;border-radius:12px;color:#1f2a28;font-weight:600;cursor:pointer">有疑问？先咨询这条线路</button><div class="quote-box" id="quoteBox"><div class="sub" style="color:#b8c8c2">正在计算…</div></div><button class="w-submit" type="button" onclick="signupNow()"${currentOcc?'':' disabled'}><span>${currentOcc?'立即报名':'暂无可报名团期'}</span><b id="payHint">—</b></button></div>`
 }
 /* 团期卡：横向滑动的竖版卡片。竖排长列表在团期一多时把报名页拉得很长，
    而且「哪天 / 多少钱」要上下扫着比；卡片固定宽、一次并排露出两张左右，
@@ -2507,6 +2509,43 @@ function occExpired(o){
   else d=new Date(t);
   return !!d&&!isNaN(d.getTime())&&d.getTime()<Date.now();
 }
+/* 2026-11-27 自定义套餐：先选套餐，再选这个套餐的团期。
+   没有套餐的活动（含全部老活动）走原来的 occurrences，函数返回空/全量，体验零变化。 */
+function currentBookingOccurrences(a){
+  a=a||currentAct;if(!a)return [];
+  const pkgs=(a.packages||[]).filter(p=>(p.occurrences||[]).length);
+  if(!pkgs.length)return a.occurrences||[];
+  const p=pkgs.find(x=>Number(x.id)===Number(currentPkg))||pkgs[0];
+  return (p&&p.occurrences)||[];
+}
+function pkgAreaHtml(a){
+  a=a||currentAct;
+  const pkgs=(a.packages||[]).filter(p=>(p.occurrences||[]).length);
+  if(!pkgs.length)return '';
+  return `<div class="w-pkgs" role="radiogroup" aria-label="选择活动套餐">${pkgs.map(p=>{
+    const on=Number(currentPkg)===Number(p.id)||(!currentPkg&&p.isDefault);
+    const price=Math.min(...(p.occurrences||[]).map(o=>Number(o.price||0)).filter(v=>v>0));
+    return `<button type="button" class="w-pkg${on?' active':''}" data-pkg="${p.id}" role="radio" aria-checked="${on?'true':'false'}" onclick="selectPackage(${p.id},this)"><b>${esc(p.name||'套餐')}</b><span>${isFinite(price)&&price>0?'¥'+price.toLocaleString('zh-CN')+' 起':'价格待定'}</span></button>`;
+  }).join('')}</div>${pkgs.some(p=>p.note)?`<div class="w-pkgs__note">${esc((pkgs.find(p=>Number(p.id)===Number(currentPkg)||p.isDefault)||{}).note||'')}</div>`:''}`;
+}
+function occListHtml(a){
+  const list=currentBookingOccurrences(a);
+  return list.map((o,i)=>occCard(o,i)).join('')||'<div class="notice warn">这个套餐暂无可报名团期</div>';
+}
+window.selectPackage=function(id,el){
+  currentPkg=Number(id)||0;
+  const oc=currentBookingOccurrences().find(x=>Number(x.remaining||0)>0&&!occExpired(x));
+  currentOcc=oc||null;
+  const pa=document.getElementById('pkgArea'),ol=document.getElementById('occList');
+  if(pa)pa.innerHTML=pkgAreaHtml();
+  if(ol)ol.innerHTML=occListHtml();
+  const hint=document.getElementById('occHint');
+  if(hint)hint.innerHTML=currentBookingOccurrences().length>2?'<div class="occ-hint">← 左右滑动查看全部团期 →</div>':'';
+  const btn=document.querySelector('#bookingCard .w-submit');
+  if(btn){btn.disabled=!currentOcc;const t=btn.querySelector('span');if(t)t.textContent=currentOcc?'立即报名':'暂无可报名团期';}
+  if(el&&el.scrollIntoView)try{el.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'})}catch(e){}
+  refreshQuote();
+};
 function occCard(o,i){
   const full=Number(o.remaining||0)<=0;
   const gone=occExpired(o);
@@ -2766,7 +2805,7 @@ if(currentAct.priceFrom==='pending'||Number(currentAct.price||0)<=0){
   const hint=$('#payHint');if(hint)hint.textContent='价格待定';
   const btn=document.querySelector('#bookBtn,.book-btn,[data-book]');if(btn){btn.disabled=true;btn.setAttribute('aria-disabled','true')}
   return}
-try{let q=await api(`/api/public/activities/${currentAct.id}/price-quote?occurrence_id=${currentOcc.id}&user_id=${USER}&club_points=${cp}&gear_points=${gp}&voucher_codes=${encodeURIComponent(voucher)}&participant_count=${bookingParticipants.length}`);/* 换团期/改人数/刚勾上都会让上限变化，这里把提交值收敛回系统算出的上限，
+try{let q=await api(`/api/public/activities/${currentAct.id}/price-quote?occurrence_id=${currentOcc.id}&packageId=${currentPkg||0}&user_id=${USER}&club_points=${cp}&gear_points=${gp}&voucher_codes=${encodeURIComponent(voucher)}&participant_count=${bookingParticipants.length}`);/* 换团期/改人数/刚勾上都会让上限变化，这里把提交值收敛回系统算出的上限，
    否则会出现「界面写着最多抵 ¥30、实际却按 0 抵扣下单」。depth 只是防呆上限，正常一到两次就稳定。 */let drifted=false;if(q.maxRedeemable)drifted=syncPointConfirm(q.maxRedeemable)/* v2 订单摘要：角标 + 三块优惠整合 + 需支付。
    减项只在真的减了钱时才显示金额，零减项明确写 ¥0 让人看清「这一项这次没用上」。 */
 const ptCut=Number(q.clubPointDiscount||0)+Number(q.platformPointSubsidy||0);
@@ -2802,10 +2841,10 @@ async function openVoucherSheet(){if(!activityVouchers||!activityVouchers.length
 function togglePointsFromSummary(){const t=$('#pointsUseToggle');if(!t||t.disabled){toast('当前没有可抵扣的积分');return}t.checked=!t.checked;togglePoints(t.checked)}
 /* 价格待定的活动连下单接口也不放行（后端与price-quote 同口径），前端先给一句能行动的话，
    而不是把409 的技术文案甩给顾客。 */
-async function signupNow(){if(!currentAct||!currentOcc){showAlert({title:'请选择团期',message:'当前没有可报名的团期，请稍后再试或联系俱乐部。'});return}if(currentAct.priceFrom==='pending'||Number(currentAct.price||0)<=0){showAlert({title:'价格待定',message:'这场活动还没有对外价格，请联系俱乐部咨询报名与报价。'});return}let cp=Number($('#clubUse')?.value||0),gp=Number($('#gearUse')?.value||0),voucher=$('#benefitUse')?.value||'';try{let d=await api(`/api/public/activities/${currentAct.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:PAYER_NAME,phone:PAYER_PHONE,occurrenceId:currentOcc.id,clubPoints:cp,gearPoints:gp,voucherCodes:voucher?[voucher]:[],participants:bookingParticipants})});let paid=await payCheckout(d);if(!paid)return;await showAlert({title:'报名成功',message:`${paid.participantCount||bookingParticipants.length} 人\n实际支付 ${money(paid.cashPaid)}\n本次获得 ${paid.clubPointsEarned} 活动积分${paid.clubBenefitDiscount?`\n俱乐部福利抵扣 ${money(paid.clubBenefitDiscount)}`:''}${paid.platformBenefitSubsidy?`\n平台福利补贴 ${money(paid.platformBenefitSubsidy)}`:''}${Number(d.campaignDiscount||0)>0?`\n活动优惠已减 ${money(d.campaignDiscount)}`:''}${(typeof campaignGiftText==='function'&&campaignGiftText(d.campaignGifts))?`\n🎁 本单获得：${campaignGiftText(d.campaignGifts)}（成交后自动到账）`:''}${(paid.couponGifts&&paid.couponGifts.length)?`\n🎁 消费送券：${paid.couponGifts.map(g=>g.title).join('、')} 已到券包`:''}`});await loadWallet();openAct(currentAct.id)}catch(e){showAlert({title:'操作失败',message:e.message})}}
+async function signupNow(){if(!currentAct||!currentOcc){showAlert({title:'请选择团期',message:'当前没有可报名的团期，请稍后再试或联系俱乐部。'});return}if(currentAct.priceFrom==='pending'||Number(currentAct.price||0)<=0){showAlert({title:'价格待定',message:'这场活动还没有对外价格，请联系俱乐部咨询报名与报价。'});return}let cp=Number($('#clubUse')?.value||0),gp=Number($('#gearUse')?.value||0),voucher=$('#benefitUse')?.value||'';try{let d=await api(`/api/public/activities/${currentAct.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:PAYER_NAME,phone:PAYER_PHONE,occurrenceId:currentOcc.id,packageId:currentPkg||0,clubPoints:cp,gearPoints:gp,voucherCodes:voucher?[voucher]:[],participants:bookingParticipants})});let paid=await payCheckout(d);if(!paid)return;await showAlert({title:'报名成功',message:`${paid.participantCount||bookingParticipants.length} 人\n实际支付 ${money(paid.cashPaid)}\n本次获得 ${paid.clubPointsEarned} 活动积分${paid.clubBenefitDiscount?`\n俱乐部福利抵扣 ${money(paid.clubBenefitDiscount)}`:''}${paid.platformBenefitSubsidy?`\n平台福利补贴 ${money(paid.platformBenefitSubsidy)}`:''}${Number(d.campaignDiscount||0)>0?`\n活动优惠已减 ${money(d.campaignDiscount)}`:''}${(typeof campaignGiftText==='function'&&campaignGiftText(d.campaignGifts))?`\n🎁 本单获得：${campaignGiftText(d.campaignGifts)}（成交后自动到账）`:''}${(paid.couponGifts&&paid.couponGifts.length)?`\n🎁 消费送券：${paid.couponGifts.map(g=>g.title).join('、')} 已到券包`:''}`});await loadWallet();openAct(currentAct.id)}catch(e){showAlert({title:'操作失败',message:e.message})}}
 async function waitForCheckoutPaid(checkoutId,attempts=45){for(let i=0;i<attempts;i++){await new Promise(r=>setTimeout(r,2000));let x=await api(`/api/public/checkouts/${checkoutId}`);if(x.status==='paid'||x.payment_status==='succeeded')return x.result||x;if(x.payment_status==='failed')throw new Error('支付失败，可重新发起支付')}throw new Error('支付状态仍在处理中，请稍后到“我的订单”查看')}
 async function payCheckout(checkout){let p=await api(`/api/public/checkouts/${checkout.checkoutId}/pay`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({simulateSuccess:!Boolean(clubosCookie('clubos_csrf')),returnUrl:location.href})});if(p.paymentStatus==='succeeded')return p.result;let a=p.paymentAction||{};if(a.type==='redirect'&&a.url){location.href=a.url;return null}if(a.type==='jsapi'&&a.params){if(window.WeixinJSBridge){await new Promise((resolve,reject)=>WeixinJSBridge.invoke('getBrandWCPayRequest',a.params,r=>String(r.err_msg||'').includes(':ok')?resolve(r):reject(new Error(r.err_msg||'微信支付未完成'))));return await waitForCheckoutPaid(checkout.checkoutId)}showAlert({title:'无法唤起微信支付',message:'当前页面不在微信 JSAPI 环境，请在微信内打开'});return null}if(a.type==='qrcode'&&a.url){await showAlert({title:'请扫码完成支付',message:'微信 Native 支付 code_url：'+a.url,wide:true});return await waitForCheckoutPaid(checkout.checkoutId,15)}return null}
-async function signupNow(){if(!currentAct||!currentOcc){showAlert({title:'请选择团期',message:'当前没有可报名的团期，请稍后再试或联系俱乐部。'});return}let cp=Number($('#clubUse')?.value||0),gp=Number($('#gearUse')?.value||0),voucher=$('#benefitUse')?.value||'';try{let d=await api(`/api/public/activities/${currentAct.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:PAYER_NAME,phone:PAYER_PHONE,occurrenceId:currentOcc.id,clubPoints:cp,gearPoints:gp,voucherCodes:voucher?[voucher]:[],participants:bookingParticipants})});let paid=await payCheckout(d);if(!paid)return;await showAlert({title:'报名成功',message:`${paid.participantCount||bookingParticipants.length} 人\n实际支付 ${money(paid.cashPaid)}\n本次获得 ${paid.clubPointsEarned} 活动积分${paid.clubBenefitDiscount?`\n俱乐部福利抵扣 ${money(paid.clubBenefitDiscount)}`:''}${paid.platformBenefitSubsidy?`\n平台福利补贴 ${money(paid.platformBenefitSubsidy)}`:''}${Number(d.campaignDiscount||0)>0?`\n活动优惠已减 ${money(d.campaignDiscount)}`:''}${(typeof campaignGiftText==='function'&&campaignGiftText(d.campaignGifts))?`\n🎁 本单获得：${campaignGiftText(d.campaignGifts)}（成交后自动到账）`:''}${(paid.couponGifts&&paid.couponGifts.length)?`\n🎁 消费送券：${paid.couponGifts.map(g=>g.title).join('、')} 已到券包`:''}`});await loadWallet();openAct(currentAct.id)}catch(e){showAlert({title:'操作失败',message:e.message})}}
+async function signupNow(){if(!currentAct||!currentOcc){showAlert({title:'请选择团期',message:'当前没有可报名的团期，请稍后再试或联系俱乐部。'});return}let cp=Number($('#clubUse')?.value||0),gp=Number($('#gearUse')?.value||0),voucher=$('#benefitUse')?.value||'';try{let d=await api(`/api/public/activities/${currentAct.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:PAYER_NAME,phone:PAYER_PHONE,occurrenceId:currentOcc.id,packageId:currentPkg||0,clubPoints:cp,gearPoints:gp,voucherCodes:voucher?[voucher]:[],participants:bookingParticipants})});let paid=await payCheckout(d);if(!paid)return;await showAlert({title:'报名成功',message:`${paid.participantCount||bookingParticipants.length} 人\n实际支付 ${money(paid.cashPaid)}\n本次获得 ${paid.clubPointsEarned} 活动积分${paid.clubBenefitDiscount?`\n俱乐部福利抵扣 ${money(paid.clubBenefitDiscount)}`:''}${paid.platformBenefitSubsidy?`\n平台福利补贴 ${money(paid.platformBenefitSubsidy)}`:''}${Number(d.campaignDiscount||0)>0?`\n活动优惠已减 ${money(d.campaignDiscount)}`:''}${(typeof campaignGiftText==='function'&&campaignGiftText(d.campaignGifts))?`\n🎁 本单获得：${campaignGiftText(d.campaignGifts)}（成交后自动到账）`:''}${(paid.couponGifts&&paid.couponGifts.length)?`\n🎁 消费送券：${paid.couponGifts.map(g=>g.title).join('、')} 已到券包`:''}`});await loadWallet();openAct(currentAct.id)}catch(e){showAlert({title:'操作失败',message:e.message})}}
 async function buy(pid){if(typeof openProductFromPacking==='function')return openProductFromPacking(pid);toast('商品详情暂不可用')}
 /* 「户外能力」页。后端没有任何 skill / ability / rating 表，所以这里不编造能力值，
    只用该用户在俱乐部的真实记录：报名过的活动 + 买过的装备。
