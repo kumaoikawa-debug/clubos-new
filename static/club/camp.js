@@ -79,11 +79,11 @@ function renderModSw(){
     </div>
     <div class="ca-sw-grid">
       ${sw('home','首页','关闭后 C 端不显示「首页」底部 tab')}
-      ${sw('activity','活动经营','显示「活动」入口；与营地共用一个底部 tab 槽')}
-      ${sw('camp','营地经营','显示「营地」入口；与活动共用一个底部 tab 槽，可同时开')}
+      ${sw('activity','活动经营','显示 C 端底部「活动」tab，可单独关闭')}
+      ${sw('camp','营地经营','显示 C 端底部「营地」tab，可单独关闭，可与活动同时开')}
       ${sw('bizIntro','业务介绍','显示 C 端「户外能力」tab（还需在业务介绍里开启内容）')}
     </div>
-    <div class="ca-sw__mut">底部最多 5 个 tab：装备、我的固定保留；首页 / 活动经营 / 营地经营 / 业务介绍共用剩下 3 个槽。活动与营地可同时开启，共用一个槽，C 端在该 tab 内切换「活动 / 营地」，不占第 6 格。切换后刷新即生效。</div>
+    <div class="ca-sw__mut">装备、我的固定保留，没有开关；首页 / 活动经营 / 营地经营 / 业务介绍各自对应一个底部 tab，由这里独立控制显隐。活动与营地可同时开启，会分别显示「活动」和「营地」两个 tab，不再做页内分段。切换后刷新即生效。</div>
     <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
       <button class="ca-btn" type="button" onclick="saveModSw()">保存开关</button>
       <span style="font-size:11.5px;color:#8a9a90" id="modswTip"></span>

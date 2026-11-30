@@ -2,7 +2,7 @@
 <!-- 内联 SVG 图标：省掉 /favicon.ico 的 404（浏览器默认会去请求它）。
      用山形描边，和底部导航的图标同一套笔画。 -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121714'/%3E%3Cpath d='M3.5 23.5 12 11l4.6 7.6 3-4.8 8.9 9.7z' fill='none' stroke='%237fd0a4' stroke-width='2.1' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/static/shared.css?v=20261111ab"><link rel="stylesheet" href="/static/ux/clubos-ux.css?v=20261115f"><link rel="stylesheet" href="/static/ux/coupon-faces.css?v=20261024c"><link rel="stylesheet" href="/static/web/web.css?v=20261130a"><link rel="stylesheet" href="/static/web/camp.css?v=20261116a"><link rel="stylesheet" href="/static/ux/open-props.css?v=20261014a"><link rel="stylesheet" href="/static/ux/clubos-polish.css?v=20261014a"><link rel="stylesheet" href="/static/ux/apple-design.css?v=20261119a"><link rel="stylesheet" href="/static/web/camp-apple.css?v=20261120a"><link rel="stylesheet" href="/static/ux/subpage-apple.css?v=20261126c"></head><body>
+<link rel="stylesheet" href="/static/shared.css?v=20261111ab"><link rel="stylesheet" href="/static/ux/clubos-ux.css?v=20261115f"><link rel="stylesheet" href="/static/ux/coupon-faces.css?v=20261024c"><link rel="stylesheet" href="/static/web/web.css?v=20261130b"><link rel="stylesheet" href="/static/web/camp.css?v=20261116a"><link rel="stylesheet" href="/static/ux/open-props.css?v=20261014a"><link rel="stylesheet" href="/static/ux/clubos-polish.css?v=20261014a"><link rel="stylesheet" href="/static/ux/apple-design.css?v=20261119a"><link rel="stylesheet" href="/static/web/camp-apple.css?v=20261120a"><link rel="stylesheet" href="/static/ux/subpage-apple.css?v=20261126c"></head><body>
 
 <!-- C 端骨架：5 个导航视图（首页 / 活动 / 装备 / 户外能力 / 我的）
      + 1 个不导航的隐藏视图 #wleaders（领队团队专区，2026-10-28 按要求从首页导航移除）。
@@ -24,13 +24,6 @@
   </header>
 
   <div class="web-content">
-
-    <!-- 2026-11-30：活动经营 / 营地经营共用一个底部 tab 槽（最多 5 格）。
-         两者都开时在这里分段切换，单开时整块隐藏；显隐由 web/camp.js 的 applyModuleSwitches 统一写入。 -->
-    <div class="w-biz-switch" id="wBizSwitch" hidden>
-      <button type="button" data-mode="activity" onclick="wBizMode('activity')">活动</button>
-      <button type="button" data-mode="camp" onclick="wBizMode('camp')">营地</button>
-    </div>
 
     <!-- ── 首页：满屏 hero（一屏一张大图）+ 全部活动瀑布流 ──────────────────
          .w-hero--full 的高度由 CSS 给（100svh 减底部导航），这里不再写像素；
@@ -265,6 +258,6 @@
 <script src="/static/ux/payment-experience.js?v=20261127a&rev=20261127a"></script>
 <script src="/static/ux/experience-consumer.js?v=20261016a"></script>
 <script src="/static/web/nav-history.js?v=20261112f"></script>
-<script src="/static/web/camp.js?v=20261130a"></script>
+<script src="/static/web/camp.js?v=20261130b"></script>
 <script src="/static/web/page-render.js?v=20261113a"></script>
 </body></html>

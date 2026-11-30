@@ -13,7 +13,6 @@
  * ===========================================================================*/
 
 let CAMP_SW={home:true,activity:true,camp:false,bizIntro:true};
-let CAMP_DUAL=false;           // 活动经营 + 营地经营同时开：共用一个底部 tab 槽，页内分段切换
 let CAMP_LIST=[],CAMP_PITCHES=[],CAMP_GOODS={rental:[],store:[]};
 let CAMP_AVAIL=null,CAMP_CAMP_ID=0,CAMP_FILTER='all';
 let CAMP_ZONES=[];             // #826：后台自定义的 C 端分区与图标配置
@@ -90,41 +89,25 @@ const CP_ICON={
   phone:_svg('<path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z"/>')
 };
 
-/* ── 经营业态开关：底部 tab 唯一写入点（2026-11-30 最多 5 格口径）──────────
+/* ── 经营业态开关：底部 tab 唯一写入点（2026-11-30 全 tab 下置）──────────
    固定：装备 / 我的（永远显示，后台没有开关）。
-   自定义：首页(1 槽) / 活动经营+营地经营(共用 1 槽) / 业务介绍(1 槽)，最多 3 槽。
-   所以四个开关全开也只有 5 格；双业态时活动槽页内分段切换，不再出现第 6 格。
-   BUG-HUB-007 的教训保留：biz 显隐必须「开关开 且 有内容」，且只在这里写 nav。 */
-function _bizSlotView(){
-  if(CAMP_SW.activity)return 'wactivities';
-  if(CAMP_SW.camp)return 'wcamp';
-  return '';
-}
+   自定义：首页 / 活动 / 营地 / 业务介绍，各自对应一个底部 tab，由开关独立控制。
+   不再做活动营地共槽，也没有顶部分段。BUG-HUB-007 保留：biz 显隐必须
+   「开关开 且 有内容」，且只在这里写 nav。 */
+function _navBtn(wv){return $('.web-nav button[data-wv="'+wv+'"]');}
+function _navVisible(wv){const b=_navBtn(wv);return !!b&&b.style.display!=='none';}
 function _firstEnabledView(){
-  if(CAMP_SW.home!==false)return 'whome';
-  const slot=_bizSlotView();if(slot)return slot;
-  const abBtn=$('.web-nav button[data-wv="wability"]');
-  if(abBtn&&abBtn.style.display!=='none')return 'wability';
+  if(_navVisible('whome'))return 'whome';
+  if(_navVisible('wactivities'))return 'wactivities';
+  if(_navVisible('wcamp'))return 'wcamp';
+  if(_navVisible('wability'))return 'wability';
   return 'wmall'; // 装备固定存在，永远是最后兜底
 }
 function _currentViewId(){return ($$('.wview').find(v=>v.style.display!=='none')||{}).id||''}
-function _syncBizSwitch(){
-  const seg=$('#wBizSwitch');if(!seg)return;
-  const cur=_currentViewId();
-  seg.hidden=!(CAMP_DUAL&&(cur==='wactivities'||cur==='wcamp'));
-  $$('#wBizSwitch button').forEach(b=>b.classList.toggle('is-on',
-    (b.dataset.mode==='camp'&&cur==='wcamp')||(b.dataset.mode==='activity'&&cur==='wactivities')));
+function _viewHidden(id){
+  if(id==='wmall'||id==='wme')return false; // 固定入口
+  const b=_navBtn(id);return !!b&&b.style.display==='none';
 }
-/* 双业态时点分段：仍走 wv()，保留 nav-history 的横滑返回栈；高亮锁在活动槽。 */
-window.wBizMode=function(mode){
-  if(!CAMP_DUAL)return;
-  const id=mode==='camp'?'wcamp':'wactivities';
-  if(id===_currentViewId())return;
-  const slotBtn=$('.web-nav button[data-wv="wactivities"]');
-  if(typeof window.wv==='function')window.wv(id,slotBtn);
-  window.scrollTo({top:0,behavior:'instant'});
-  _syncBizSwitch();
-};
 async function applyModuleSwitches(){
   /* 同一份公开俱乐部响应里同时取「开关」与「内容」，避免两个 await 抢着写同一个按钮。 */
   let biz=null;
@@ -133,41 +116,23 @@ async function applyModuleSwitches(){
     if(club&&club.module_switches)CAMP_SW=Object.assign({home:true,activity:true,camp:false,bizIntro:true},club.module_switches);
     try{biz=club&&club.biz_section?(typeof club.biz_section==='string'?JSON.parse(club.biz_section):club.biz_section):null}catch(e){biz=null}
   }catch(e){/* 默认兜底：活动开、营地关 */}
-  const homeBtn=$('.web-nav button[data-wv="whome"]');
-  const actBtn=$('.web-nav button[data-wv="wactivities"]');
-  const campBtn=$('.web-nav button[data-wv="wcamp"]');
-  const abBtn=$('.web-nav button[data-wv="wability"]');
-  const slot=_bizSlotView();
-  CAMP_DUAL=!!(CAMP_SW.activity&&CAMP_SW.camp);
-  if(homeBtn)homeBtn.style.display=CAMP_SW.home!==false?'':'none';
-  /* 营地不再单独占一格：仅「活动关、营地开」时活动槽文字改成「营地」。 */
-  if(actBtn){actBtn.style.display=slot?'':'none';const t=actBtn.querySelector('span');if(t)t.textContent=CAMP_SW.activity?'活动':'营地';}
-  if(campBtn)campBtn.style.display='none';
   const bizOn=!!(biz&&biz.enabled&&(biz.items||[]).length);
-  if(abBtn)abBtn.style.display=(CAMP_SW.bizIntro&&bizOn)?'':'none';
-  /* 首页关掉后不能把顾客留在隐藏的 #whome；同理业态全关时活动槽也要跳走。 */
+  const set=(wv,on)=>{const b=_navBtn(wv);if(b)b.style.display=on?'':'none';};
+  set('whome',CAMP_SW.home!==false);
+  set('wactivities',!!CAMP_SW.activity);
+  set('wcamp',!!CAMP_SW.camp);
+  set('wability',!!(CAMP_SW.bizIntro&&bizOn));
+  /* 后台关掉当前 tab 后不能把顾客留在隐藏视图里。 */
   const cur=_currentViewId();
-  const hidden=cur==='whome'&&CAMP_SW.home===false
-    || (cur==='wactivities'||cur==='wcamp')&&!slot
-    || cur==='wability'&&abBtn?.style.display==='none';
-  if(hidden&&typeof window.wv==='function')window.wv(_firstEnabledView());
-  _syncBizSwitch();
+  if(cur&&_viewHidden(cur)&&typeof window.wv==='function')window.wv(_firstEnabledView());
 }
-/* wv 被 nav-history.js 包装过，这里再包一层只做分段同步，不碰导航语义。 */
+/* wv 被 nav-history.js 包装过，这里再包一层：横滑返回栈里已关闭的 tab 统一兜底。 */
 (function(){
   const _wv=window.wv;
   if(typeof _wv!=='function')return;
   window.wv=function(id,b){
-    /* 横滑返回栈里可能留着「已被后台关掉」的 tab（如首页），这里统一兜底，
-       否则隐藏的 #whome 会被手势重新切回来，底部导航却没有任何高亮。 */
-    const ab=$('.web-nav button[data-wv="wability"]');
-    const disabled=(id==='whome'&&CAMP_SW.home===false)
-      ||((id==='wactivities'||id==='wcamp')&&!_bizSlotView())
-      ||(id==='wability'&&ab&&ab.style.display==='none');
-    if(disabled)id=_firstEnabledView();
-    const r=_wv.call(this,id,b);
-    _syncBizSwitch();
-    return r;
+    if(_viewHidden(id))id=_firstEnabledView();
+    return _wv.call(this,id,b);
   };
 })();
 window.applyModuleSwitches=applyModuleSwitches;

@@ -101,21 +101,6 @@
   cursor:pointer;transition:color .2s,background .2s;-webkit-tap-highlight-color:transparent;
 }
 .web-shell .web-nav button:before,.web-shell .web-nav button:after{content:none!important;display:none!important}
-/* 活动 / 营地共用一个底部 tab 槽：双开时在此分段切换（与小程序 .biz-switch 同口径） */
-.w-biz-switch{
-  position:sticky;top:60px;z-index:25;display:flex;gap:4px;
-  width:min(560px,100%);margin:0 auto;padding:8px 16px;
-  background:rgba(255,255,255,.94);
-  -webkit-backdrop-filter:saturate(1.7) blur(18px);backdrop-filter:saturate(1.7) blur(18px);
-  border-bottom:1px solid var(--w-line);
-}
-.w-biz-switch[hidden]{display:none!important}
-.w-biz-switch button{
-  flex:1;min-width:0;min-height:32px;border:0;border-radius:9px;cursor:pointer;
-  background:#eef2ef;color:#5a6b61;font-size:12.5px;font-weight:700;letter-spacing:.02em;
-  transition:background .18s,color .18s;-webkit-tap-highlight-color:transparent;
-}
-.w-biz-switch button.is-on{background:#1f2a28;color:#fff}
 .web-shell .web-nav button svg{
   width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.65;
   stroke-linecap:round;stroke-linejoin:round;transition:transform .24s cubic-bezier(.3,1.4,.5,1);
