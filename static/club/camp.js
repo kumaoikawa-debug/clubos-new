@@ -70,13 +70,20 @@ function renderModSw(){
     <input type="checkbox" data-ms="${k}" ${c[k]?'checked':''} onchange="modSwToggle('${k}',this.checked)">
     <span class="ca-sw__main"><span class="ca-sw__t">${t}</span><span class="ca-sw__s">${s}</span></span>
     <span class="ca-sw__track"></span></label>`;
-  box.innerHTML=`<div class="ca"><div class="ca-sw-grid">
-      ${sw('home','首页','关闭后 C 端不显示首页信息流')}
-      ${sw('activity','活动经营','俱乐部发布活动 / 报名，可与营地同时经营')}
-      ${sw('camp','营地经营','营位房态 / 场地预订 / 装备租赁，可与活动同时经营')}
-      ${sw('bizIntro','业务介绍','C 端「户外能力」板块')}
+  box.innerHTML=`<div class="ca">
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:13px;padding:10px 12px;border:1px dashed #cddbd2;border-radius:10px;background:#fafcfb">
+      <span style="font-size:11.5px;color:#6b7d72;font-weight:700">固定入口（不可自定义）</span>
+      <span style="font-size:12px;font-weight:800;color:#355b48;background:#eef6f0;border-radius:999px;padding:3px 11px">装备</span>
+      <span style="font-size:12px;font-weight:800;color:#355b48;background:#eef6f0;border-radius:999px;padding:3px 11px">我的</span>
+      <span style="font-size:11px;color:#93a198">始终显示，无开关</span>
     </div>
-    <div class="ca-sw__mut">活动经营与营地经营互不冲突，可同时开启；C 端会同时显示「活动」与「营地」两个入口。切换后刷新即生效。</div>
+    <div class="ca-sw-grid">
+      ${sw('home','首页','关闭后 C 端不显示「首页」底部 tab')}
+      ${sw('activity','活动经营','显示「活动」入口；与营地共用一个底部 tab 槽')}
+      ${sw('camp','营地经营','显示「营地」入口；与活动共用一个底部 tab 槽，可同时开')}
+      ${sw('bizIntro','业务介绍','显示 C 端「户外能力」tab（还需在业务介绍里开启内容）')}
+    </div>
+    <div class="ca-sw__mut">底部最多 5 个 tab：装备、我的固定保留；首页 / 活动经营 / 营地经营 / 业务介绍共用剩下 3 个槽。活动与营地可同时开启，共用一个槽，C 端在该 tab 内切换「活动 / 营地」，不占第 6 格。切换后刷新即生效。</div>
     <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
       <button class="ca-btn" type="button" onclick="saveModSw()">保存开关</button>
       <span style="font-size:11.5px;color:#8a9a90" id="modswTip"></span>

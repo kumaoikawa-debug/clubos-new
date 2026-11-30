@@ -85,7 +85,9 @@
 .web-shell .web-nav{
   position:fixed;bottom:0;left:50%;transform:translateX(-50%);
   width:min(560px,100%);z-index:40;
-  display:grid;grid-template-columns:repeat(5,1fr);
+  /* 2026-11-30：装备/我的恒显、其余四个开关共用最多 3 个槽，实际格数可能是 2~5。
+     flex 均分在 5 格时与原 grid 完全同宽，2~4 格时也不会挤在左侧。 */
+  display:flex;
   padding:7px 4px calc(7px + env(safe-area-inset-bottom));
   background:rgba(15,19,17,.95);
   -webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5);
@@ -93,11 +95,27 @@
 }
 .web-shell .web-nav button{
   position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  flex:1 1 0;min-width:0;
   gap:4px;min-height:52px;padding:0;border:0;border-radius:14px;background:none;
   color:rgba(255,255,255,.54);font-size:11.5px;font-weight:600;letter-spacing:.03em;
   cursor:pointer;transition:color .2s,background .2s;-webkit-tap-highlight-color:transparent;
 }
 .web-shell .web-nav button:before,.web-shell .web-nav button:after{content:none!important;display:none!important}
+/* 活动 / 营地共用一个底部 tab 槽：双开时在此分段切换（与小程序 .biz-switch 同口径） */
+.w-biz-switch{
+  position:sticky;top:60px;z-index:25;display:flex;gap:4px;
+  width:min(560px,100%);margin:0 auto;padding:8px 16px;
+  background:rgba(255,255,255,.94);
+  -webkit-backdrop-filter:saturate(1.7) blur(18px);backdrop-filter:saturate(1.7) blur(18px);
+  border-bottom:1px solid var(--w-line);
+}
+.w-biz-switch[hidden]{display:none!important}
+.w-biz-switch button{
+  flex:1;min-width:0;min-height:32px;border:0;border-radius:9px;cursor:pointer;
+  background:#eef2ef;color:#5a6b61;font-size:12.5px;font-weight:700;letter-spacing:.02em;
+  transition:background .18s,color .18s;-webkit-tap-highlight-color:transparent;
+}
+.w-biz-switch button.is-on{background:#1f2a28;color:#fff}
 .web-shell .web-nav button svg{
   width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.65;
   stroke-linecap:round;stroke-linejoin:round;transition:transform .24s cubic-bezier(.3,1.4,.5,1);
