@@ -9,6 +9,21 @@ function shareUrl(path){
 }
 
 navInit();window.go=v=>{document.querySelector(`.nav button[data-view="${v}"]`)?.click()};
+/* 2026-12-01 智能功能门控（捕获阶段，先于 onclick / navInit 的 handler）：
+   普通版点「智能发活动」两个按钮、侧栏「宣发渠道 / 活动回顾」时提示升级，不执行原动作。 */
+(function(){
+  const AI_VIEWS=new Set(['content-channel','content-recap']);
+  document.addEventListener('click',e=>{
+    const t=e.target instanceof Element?e.target:null; if(!t||CLUB_AI_ACCESS)return;
+    const smartBtn=t.closest('button[onclick*="createModal"]');
+    if(smartBtn){e.preventDefault();e.stopImmediatePropagation();clubAiGate('智能发活动');return;}
+    const navBtn=t.closest('.nav button[data-view]');
+    if(navBtn&&AI_VIEWS.has(navBtn.dataset.view)){
+      const label=navBtn.dataset.view==='content-recap'?'活动回顾':'宣发渠道';
+      e.preventDefault();e.stopImmediatePropagation();clubAiGate(label);
+    }
+  },true);
+})();
 window.onView=async v=>{if(v==='activities')await loadActivities();if(v==='actcats')await loadActCats();if(v==='content'||v==='content-channel'||v==='content-recap'||v==='content-list')await loadContent();if(v==='regs'||v==='regs-list'||v==='regs-refund')await loadRegs();if(v==='execution')await loadExecution();if(v==='members'||v==='members-list'||v==='members-tiers'||v==='members-benefits'||v==='members-mall')await loadMembers();if(v==='mall'||v==='mall-overview'||v==='mall-products'||v==='mall-orders'||v==='mall-aftersales'||v==='mall-settle')await loadMall();if(v==='analytics')await loadClubBI();if(v==='order-info')await orderInfoLoad();if(v==='points')await loadPointsPolicy();if(v==='info')await loadInfoCenter();if(v==='camp')await loadCamp();if(v==='settings')await setTab(SETTINGS_TAB);if(v==='staffperms')await loadStaffPerms()}
 /* 侧栏「设置中枢」入口：跳到独立的能力总览页 settings-hub.html，
    自动带上当前 club_id 与 sharecode（沿用当前页 query，避免二次鉴权失败）。
@@ -18,7 +33,19 @@ window.openSettingsHub=function(){
   if(!p.has('club_id'))p.set('club_id',String(CLUB||1));
   location.href='/static/club/settings-hub.html?'+p.toString();
 };
-async function loadDash(){skel('#recentActivities',4);let d=await api(`/api/club/${CLUB}/dashboard`);$('#creditPill').textContent=`智能 Credits ${d.credits?.balance||0}`;$('#dashMetrics').innerHTML=[['活动',d.activityCount],['报名',d.registrationCount],['客户',d.memberCount],['商城GMV',money(d.gearGMV)]].map(x=>`<div class="stat-tile"><div class="k">${x[0]}</div><div class="v">${x[1]}</div><div class="hint">独立经营数据</div></div>`).join('');$('#analyticsMetrics').innerHTML=[['活动数',d.activityCount],['报名数',d.registrationCount],['商城GMV',money(d.gearGMV)],['商城佣金',money(d.commission)]].map(x=>`<div class="stat-tile"><div class="k">${x[0]}</div><div class="v">${x[1]}</div></div>`).join('');let a=await api(`/api/club/${CLUB}/activities`);$('#recentActivities').innerHTML=a.slice(0,5).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.title)}</div><div class="list-row__sub">${dateText(x.event_date)} · ${esc(x.location||'')}</div></div></div>`).join('')||'<div class="empty">还没有活动</div>';loadClubAttention()}
+/* 2026-12-01 普通版 / 智能版门控：判定只来自 dashboard.aiAccess（服务端唯一口径）。
+   三个智能入口（智能发活动 / 宣发渠道 / 活动回顾）统一走这里，点击提示升级。
+   普通版（basic）与普通体验（trial）的 aiAccess=false，其余功能完全不受影响。 */
+let CLUB_AI_ACCESS=true;
+function clubAiGate(feature){
+  if(CLUB_AI_ACCESS)return true;
+  uxDialog({title:'该功能需要升级到智能版',
+    desc:'当前是普通版（报名 · 会员 · 手动图文详情）。'+feature+'属于智能功能，升级订阅后即可使用。',
+    body:'<div class="notice">普通版可正常使用：活动发布、报名管理、会员沉淀、手动图文详情、行程清单、团期价格、积分与装备商城。升级后额外开放：智能发活动、宣发渠道、活动回顾。</div>',
+    foot:'<button class="btn" type="button" data-ok>知道了</button>'});
+  return false;
+}
+async function loadDash(){skel('#recentActivities',4);let d=await api(`/api/club/${CLUB}/dashboard`);CLUB_AI_ACCESS=d.aiAccess!==false;$('#creditPill').textContent=d.aiAccess===false?'普通版':`智能 Credits ${d.credits?.balance||0}`;$('#dashMetrics').innerHTML=[['活动',d.activityCount],['报名',d.registrationCount],['客户',d.memberCount],['商城GMV',money(d.gearGMV)]].map(x=>`<div class="stat-tile"><div class="k">${x[0]}</div><div class="v">${x[1]}</div><div class="hint">独立经营数据</div></div>`).join('');$('#analyticsMetrics').innerHTML=[['活动数',d.activityCount],['报名数',d.registrationCount],['商城GMV',money(d.gearGMV)],['商城佣金',money(d.commission)]].map(x=>`<div class="stat-tile"><div class="k">${x[0]}</div><div class="v">${x[1]}</div></div>`).join('');let a=await api(`/api/club/${CLUB}/activities`);$('#recentActivities').innerHTML=a.slice(0,5).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.title)}</div><div class="list-row__sub">${dateText(x.event_date)} · ${esc(x.location||'')}</div></div></div>`).join('')||'<div class="empty">还没有活动</div>';loadClubAttention()}
 /* 工作台「待处理事项」：C 端产生新报名 / 新订单后，俱乐部没有主动提醒，只能自己进
    报名管理 / 商城去翻。这里把各视图里「需要人跟进」的数字汇总到工作台一张卡上，
    每项可点击直接跳去处理 —— 等于给俱乐部端补上了测试中暴露的"通知"缺口，
@@ -342,7 +369,7 @@ function activitySourceLine(a){
   if(extras-linkPhotos>0)bits.push('其中单独上传 '+(extras-linkPhotos)+' 张');
   return '<div class="sub" style="margin-top:6px">'+(lk?'本场按链接生成：':'本场按上传资料生成：')+bits.join(' · ')+'</div>';
 }
-async function openActivity(id){try{LEADER_CTX='activity';if(LEADER_FORM){dropLeaderDraft();LEADER_FORM=null}_actOpenId=Number(id);syncActRail();let a=await api(`/api/club/${CLUB}/activities/${id}`);currentActivity=a;let conflicts=a.activityMaster?.blocking_conflicts||[];const pane=$('#activityDetail');if(!pane)return;pane.innerHTML=`${detailNavHtml([['sec-cover','封面'],['sec-detail','智能详情'],['sec-ops','行程与清单'],['sec-leaders','带队领队'],['sec-rules','报名与政策'],['sec-occ','团期价格']])}<div class="act-head"><div class="act-head__id"><h2>${esc(a.title)}</h2><div class="sub">${esc(a.event_date||'')} · ${esc(a.location||'')} · ${money(a.price)} · ${a.occurrences?.length||0} 个团期 · ${a.status==='draft'?'<span class="tag orange">草稿</span>':'<span class="tag">已发布</span>'}</div></div><div class="act-head__ops">${a.status==='draft'?`<button class="btn" onclick="publishActivity(${id})">发布活动</button>`:''}<button class="btn ghost" onclick="goContentForActivity(${id})">去做宣发内容</button><a class="btn ghost" href="${shareUrl(`/web?club_id=${CLUB}&activity=${id}&v=${_cverId(a)}`)}" target="_blank" style="text-decoration:none">打开C端</a>${a.status==='published'?`<button class="btn secondary" onclick="shareActivity(${id})">分享活动</button><button class="btn ghost" onclick="republishActivity(${id})" title="把当前这一版重新发布一次：C 端拿到的永远是最新版，这一步同时刷新 C 端版本戳，已打开的顾客页面会出现「有新版」提示">重新发布 / 同步 C 端</button>`:''}${a.detailVersion?.canRegenerate?`<button class="btn secondary" onclick="openRegenerateModal(${id})">重新生成 / 换一版</button>`:''}<button class="btn ghost" onclick="editActivity(${id})">编辑基本信息</button><button class="btn ghost" onclick="deleteActivity(${id})">删除活动</button></div></div>${conflicts.length?`<div class="notice warn">发现真实冲突：${conflicts.map(esc).join('；')}</div>`:''}<div class="act-meta">${activitySourceLine(a)}${_syncNoticeHtml(a)}</div><div class="card section" id="sec-cover"><div class="panel-title"><div><h3>活动封面</h3></div></div><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="width:160px;height:90px;border-radius:12px;background:#edf3f1;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;color:#6b8a7b;font-size:12px;text-align:center;${a.cover?`background-image:url('/api/club/${CLUB}/activities/${a.id}/cover')`:''}">${a.cover?'':'未设封面<br><span style="font-size:11px;opacity:.75">可点右侧自动选</span>'}</div><div style="display:flex;flex-direction:column;gap:8px"><input id="coverFile" type="file" accept="image/*"><button class="btn secondary" onclick="uploadCover(${a.id})">上传 / 替换封面</button><button class="btn ghost" onclick="autoCover(${a.id})" title="从这份资料抽出的照片里挑一张做封面（优先沿用详情首图）">智能从素材选一张</button></div></div></div><div id="sec-detail">${renderPromo(a.detail,a.activityMaster,{hideButton:true})}</div><div id="sec-ops">${renderInfoStack(a.activityMaster,{gear:a.gearRecommendations,manage:true,skip:infoStackSkip(a.detail,a.activityMaster)})}</div>${renderLeaderCard(a,id)}<div id="sec-rules">${pointsPolicyCard(a)}${refundPolicyCard(a)}${participantPolicyCard(a)}</div>${window.renderPackageSection?renderPackageSection(a,id):''}<div class="card section" id="sec-occ"><div class="panel-title"><h3>团期 / 价格 / 名额</h3><button class="btn secondary" onclick="quickAddOccurrence(${id})">＋ 添加团期</button></div>${(a.occurrences||[]).map(o=>{const oc=_occRange(o),lbl=String(o.label||'').trim();const multi=!!(oc&&oc.multi);const title=lbl||(oc?(multi?oc.st.md+' ～ '+oc.en.md:oc.st.md):'团期');const sub=lbl?(oc?oc.full+' · ':'')+(multi?'多日行程 · ':'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity:(oc?(multi?oc.st.wd+' '+oc.st.t+' 出发 · '+oc.en.wd+' '+oc.en.t+' 返程 · ':oc.st.wd+' '+oc.st.t+' · '):'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity;const tag=multi&&!/～|~/.test(lbl)?' <span class="tag">多日</span>':'';/* 团期行此前只有文字、没有任何操作入口：老板改不了时间/价格/名额（用户截图实证）。
+async function openActivity(id){try{LEADER_CTX='activity';if(LEADER_FORM){dropLeaderDraft();LEADER_FORM=null}_actOpenId=Number(id);syncActRail();let a=await api(`/api/club/${CLUB}/activities/${id}`);currentActivity=a;let conflicts=a.activityMaster?.blocking_conflicts||[];const pane=$('#activityDetail');if(!pane)return;pane.innerHTML=`${detailNavHtml([['sec-cover','封面'],['sec-detail','智能详情'],['sec-ops','行程与清单'],['sec-leaders','带队领队'],['sec-rules','报名与政策'],['sec-occ','团期价格']])}<div class="act-head"><div class="act-head__id"><h2>${esc(a.title)}</h2><div class="sub">${esc(a.event_date||'')} · ${esc(a.location||'')} · ${money(a.price)} · ${a.occurrences?.length||0} 个团期 · ${a.status==='draft'?'<span class="tag orange">草稿</span>':'<span class="tag">已发布</span>'}</div></div><div class="act-head__ops">${a.status==='draft'?`<button class="btn" onclick="publishActivity(${id})">发布活动</button>`:''}<button class="btn ghost" onclick="goContentForActivity(${id})">去做宣发内容</button><a class="btn ghost" href="${shareUrl(`/web?club_id=${CLUB}&activity=${id}&v=${_cverId(a)}`)}" target="_blank" style="text-decoration:none">打开C端</a>${a.status==='published'?`<button class="btn secondary" onclick="shareActivity(${id})">分享活动</button><button class="btn ghost" onclick="republishActivity(${id})" title="把当前这一版重新发布一次：C 端拿到的永远是最新版，这一步同时刷新 C 端版本戳，已打开的顾客页面会出现「有新版」提示">重新发布 / 同步 C 端</button>`:''}${a.detailVersion?.canRegenerate?`<button class="btn secondary" onclick="openRegenerateModal(${id})">重新生成 / 换一版</button>`:''}<button class="btn ghost" onclick="editActivity(${id})">编辑基本信息</button><button class="btn ghost" onclick="deleteActivity(${id})">删除活动</button></div></div>${conflicts.length?`<div class="notice warn">发现真实冲突：${conflicts.map(esc).join('；')}</div>`:''}<div class="act-meta">${activitySourceLine(a)}${_syncNoticeHtml(a)}</div><div class="card section" id="sec-cover"><div class="panel-title"><div><h3>活动封面</h3></div></div><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="width:160px;height:90px;border-radius:12px;background:#edf3f1;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;color:#6b8a7b;font-size:12px;text-align:center;${a.cover?`background-image:url('/api/club/${CLUB}/activities/${a.id}/cover')`:''}">${a.cover?'':'未设封面<br><span style="font-size:11px;opacity:.75">可点右侧自动选</span>'}</div><div style="display:flex;flex-direction:column;gap:8px"><input id="coverFile" type="file" accept="image/*"><button class="btn secondary" onclick="uploadCover(${a.id})">上传 / 替换封面</button><button class="btn ghost" onclick="autoCover(${a.id})" title="从这份资料抽出的照片里挑一张做封面（优先沿用详情首图）">智能从素材选一张</button></div></div></div><div id="sec-detail"><div class="act-secbar"><span class="sub">活动详情 · 支持手动图文排版</span><button class="btn ghost sm" type="button" onclick="editManualDetail(${id})">${a.detail?.promoHtml?'编辑图文详情':'＋ 填写图文详情'}</button></div>${renderPromo(a.detail,a.activityMaster,{hideButton:true})}</div><div id="sec-ops"><div class="act-secbar"><span class="sub">行程与清单 · 可手动编辑</span><button class="btn ghost sm" type="button" onclick="editManualOps(${id})">编辑行程与清单</button></div>${renderInfoStack(a.activityMaster,{gear:a.gearRecommendations,manage:true,skip:infoStackSkip(a.detail,a.activityMaster)})}</div>${renderLeaderCard(a,id)}<div id="sec-rules">${pointsPolicyCard(a)}${refundPolicyCard(a)}${participantPolicyCard(a)}</div>${window.renderPackageSection?renderPackageSection(a,id):''}<div class="card section" id="sec-occ"><div class="panel-title"><h3>团期 / 价格 / 名额</h3><button class="btn secondary" onclick="quickAddOccurrence(${id})">＋ 添加团期</button></div>${(a.occurrences||[]).map(o=>{const oc=_occRange(o),lbl=String(o.label||'').trim();const multi=!!(oc&&oc.multi);const title=lbl||(oc?(multi?oc.st.md+' ～ '+oc.en.md:oc.st.md):'团期');const sub=lbl?(oc?oc.full+' · ':'')+(multi?'多日行程 · ':'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity:(oc?(multi?oc.st.wd+' '+oc.st.t+' 出发 · '+oc.en.wd+' '+oc.en.t+' 返程 · ':oc.st.wd+' '+oc.st.t+' · '):'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity;const tag=multi&&!/～|~/.test(lbl)?' <span class="tag">多日</span>':'';/* 团期行此前只有文字、没有任何操作入口：老板改不了时间/价格/名额（用户截图实证）。
    现在每行都给出「改时间 / 价格」与「删除」；并把两种容易被当成 bug 的状态直接标出来：
    ¥0 不是出错而是「价格待定」（成本表来源的活动在俱乐部定价前会归零），
    已停止报名的团期也要一眼可见，否则老板会以为 C 端还能报。 */
@@ -598,6 +625,91 @@ async function createActivityManual(){
     toast('已创建草稿，可继续编辑后发布');
     await loadDash();go('activities');await openActivity(r.activityId);await loadActivities();
   }catch(e){showAlert({title:'创建失败',message:e.message})}
+}
+/* 2026-12-01 普通版手动图文详情编辑器：contentEditable + execCommand，不引第三方库。
+   正文存 detail.promoHtml（与 AI 直出同通道，renderPromo 优先渲染 + sandbox iframe 兜底）。
+   插图走 biz-section/image 拿 /static/uploads 裸链，后端保存时补白名单并在 C 端转公开代理。 */
+async function editManualDetail(id){
+  let a={};try{a=await api(`/api/club/${CLUB}/activities/${id}`)||{}}catch(e){}
+  const init=String(a.detail?.promoHtml||'');
+  const TOOLS=[['bold','B','粗体'],['italic','I','斜体'],['underline','U','下划线'],['strikeThrough','S','删除线'],
+    ['justifyLeft','≡','左对齐'],['justifyCenter','≡','居中'],['justifyRight','≡','右对齐'],
+    ['insertUnorderedList','•','项目符号'],['insertOrderedList','1.','编号'],['removeFormat','清','清除格式']];
+  const toolHtml=TOOLS.map(([cmd,label,title])=>`<button type="button" class="rt-tool" data-cmd="${cmd}" title="${title}">${label}</button>`).join('');
+  const ov=uxDialog({title:'编辑图文详情',wide:true,
+    desc:'手动排版活动介绍。可加粗、分段、插图，或直接上传一张长图；保存后 C 端与小程序同步显示。',
+    body:`<div class="rt-editor">
+      <div class="rt-tools">${toolHtml}<span class="rt-sep"></span>
+        <label class="rt-tool rt-tool--file" title="插图 / 长图">插图<input type="file" accept="image/*" hidden></label>
+        <button type="button" class="rt-tool" data-cmd="link" title="插入链接">链接</button>
+        <select class="rt-size" title="字号"><option value="2">正文</option><option value="3">小标题</option><option value="4">大标题</option><option value="5">超大</option></select>
+      </div>
+      <div class="rt-canvas" contenteditable="true" role="textbox" aria-multiline="true">${init}</div>
+      <div class="rt-foot"><span class="sub">提示：图片会按原比例展示，长图请直接「插图」上传；保存前请确认正文无敏感信息。</span></div>
+    </div>`,
+    foot:'<button class="btn ghost" type="button" data-cancel>取消</button><button class="btn" type="button" data-save>保存到活动详情</button>'});
+  const canvas=ov.querySelector('.rt-canvas');
+  ov.querySelectorAll('[data-cmd]').forEach(b=>{
+    b.onclick=()=>{
+      const cmd=b.dataset.cmd;canvas.focus();
+      if(cmd==='link'){
+        const sel=window.getSelection();let savedRange=null;
+        if(sel&&sel.rangeCount)savedRange=sel.getRangeAt(0).cloneRange();
+        uxForm({title:'插入链接',fields:[{name:'url',label:'链接地址（https://）',type:'text',required:true,full:true,placeholder:'https://'}],submitText:'插入'}).then(u=>{
+          if(!u||!/^https?:\/\//i.test(String(u.url||'')))return;
+          canvas.focus();
+          if(savedRange&&sel){sel.removeAllRanges();sel.addRange(savedRange)}
+          document.execCommand('createLink',false,u.url);
+        });
+        return;
+      }
+      document.execCommand(cmd,false,null);
+    };
+  });
+  ov.querySelector('.rt-size').onchange=e=>{canvas.focus();document.execCommand('fontSize',false,e.target.value)};
+  const file=ov.querySelector('.rt-tool--file input');
+  file.onchange=async()=>{
+    const picked=file.files&&file.files[0];if(!picked)return;
+    const lbl=file.parentElement;lbl.textContent='上传中…';
+    try{
+      const fd=new FormData();fd.append('file',picked);
+      const r=await api(`/api/club/${CLUB}/biz-section/image`,{method:'POST',body:fd})||{};
+      const url=String(r.url||'');
+      if(!url)throw new Error('上传未返回图片地址');
+      canvas.focus();document.execCommand('insertHTML',false,`<p><img src="${escAttr(url)}" style="max-width:100%;height:auto"></p>`);
+      toast('图片已插入，保存后生效');
+    }catch(err){toast((err&&err.message)||'图片上传失败')}
+    lbl.textContent='插图';file.value='';
+  };
+  ov.querySelector('[data-cancel]').onclick=()=>ov.uxClose();
+  ov.querySelector('[data-save]').onclick=async()=>{
+    const html=canvas.innerHTML.trim();
+    try{
+      await api(`/api/club/${CLUB}/activities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({promoHtml:html})});
+      ov.uxClose();toast('图文详情已保存');
+      if(typeof currentActivity!=='undefined'&&currentActivity&&currentActivity.id===id){await openActivity(id)}
+    }catch(e){toast((e&&e.message)||'保存失败')}
+  };
+}
+/* 2026-12-01 普通版手动行程与清单：逐行填写，写进 master 的 itinerary / fees / checklist。 */
+async function editManualOps(id){
+  let a={};try{a=await api(`/api/club/${CLUB}/activities/${id}`)||{}}catch(e){}
+  const m=a.activityMaster||{};
+  const lines=v=>(Array.isArray(v)?v:[]).map(x=>typeof x==='string'?x:(x&&(x.text||x.title||x.label)||'')).filter(Boolean).join('\n');
+  const d=await uxForm({title:'编辑行程与清单',subtitle:'每行一项，留空表示清除该组。与 AI 生成共用同一套展示区。',wide:true,
+    fields:[
+      {name:'itinerary',label:'行程安排（每行一项）',type:'textarea',full:true,value:lines(m.itinerary),placeholder:'D1 成都集合，午后出发\nD2 徒步穿越，傍晚返回'},
+      {name:'fees',label:'费用说明（每行一项）',type:'textarea',full:true,value:lines(m.fees),placeholder:'活动费 ¥498/人\n含保险与领队服务'},
+      {name:'checklist',label:'出行清单（每行一项）',type:'textarea',full:true,value:lines(m.checklist),placeholder:'冲锋衣\n登山鞋'}
+    ],submitText:'保存行程与清单'});
+  if(!d)return;
+  const split=v=>String(v||'').split('\n').map(x=>x.trim()).filter(Boolean);
+  try{
+    await api(`/api/club/${CLUB}/activities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({itinerary:split(d.itinerary),fees:split(d.fees),checklist:split(d.checklist)})});
+    toast('行程与清单已保存');
+    if(typeof currentActivity!=='undefined'&&currentActivity&&currentActivity.id===id){await openActivity(id)}
+  }catch(e){showAlert({title:'保存失败',message:e.message})}
 }
 /* 分享活动：给老板一条能直接发出去的链接 + 一张二维码。顾客扫码/点开就走 C 端活动详情。
    二维码用本地 QR 库（/static/ux/qr-local.js 的 ClubOSQR.draw 画到 canvas），不依赖外部网络。 */
@@ -4449,7 +4561,7 @@ openActivity=async function(id){
    才看得到 ReferenceError。这里统一显式挂 window，并由 tests/club_static_guard.py
    静态巡检：凡被 inline 引用的函数都必须能找到 window.xxx=。 */
 Object.assign(window,{
-  setOrderRange,inviteTab,infoSetKind,infoSetStatus,mpStaffTab,createActivityManual,
+  setOrderRange,inviteTab,infoSetKind,infoSetStatus,mpStaffTab,createActivityManual,editManualDetail,editManualOps,clubAiGate,
   applyOrderRange,lpToggleForm,addBizItem,addHomeItem,loadCredits,loadPayAccount,
   loadClubAttention,addActCat,recalcMembership,loadPointsPolicy,bulkEditPoints,
   loadInfoCenter,infoSearchInput,

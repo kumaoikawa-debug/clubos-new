@@ -115,7 +115,9 @@ def _backfill_v023_ai_credits(c):
     for cr in c.execute('SELECT id,plan,status FROM clubs').fetchall():
         cid=int(cr['id']); plan=str(cr['plan'] or 'pro').lower()
         eng.ensure_account(c,cid)
-        if plan not in {'starter','pro','enterprise'}:
+        # 2026-12-01 普通版（basic）是「只报名+会员、不含 AI」的订阅档位，
+        # 必须留在合法集合里，否则老库迁移会把 basic 误回退成 pro、误开智能功能。
+        if plan not in {'starter','pro','enterprise','basic'}:
             plan='pro'
         if not c.execute('SELECT 1 FROM club_ai_subscriptions WHERE club_id=?',(cid,)).fetchone():
             pr=c.execute('SELECT * FROM ai_credit_plans WHERE code=?',(plan,)).fetchone()

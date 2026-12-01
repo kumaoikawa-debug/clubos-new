@@ -19,7 +19,7 @@ from cost_guard import redact_cost_text
 from link_source import fetch_link, LinkError
 from ai_engine import (generate_activity, generate_channel, regenerate_detail, detail_outline,
                        _fact_digest, pick_cover_media, generate_recap, pick_detail_style,
-                       _DETAIL_STYLES, normalize_checklist_groups)
+                       _DETAIL_STYLES, normalize_checklist_groups, _sanitize_promo_html)
 from image_gen import generate_hero, save_hero_image, build_hero_prompt
 from longpic import generate_longpic, build_fact_pack
 from image_caption import caption_media, caption_lines, persist_captions
@@ -409,6 +409,26 @@ def update_platform_payment_account(payload:dict=Body(...)):
         except ValueError as e: raise HTTPException(400,str(e))
 
 # CLUB ADMIN
+# 2026-12-01 普通版 / 智能版功能门控：唯一判定口径。
+# 只有「订阅了含 AI 的套餐」才拿到智能发活动 / 宣发渠道 / 活动回顾。
+# basic（普通版）与 trial（3 天体验·仅基础功能）都无智能功能。
+# 无订阅记录的历史俱乐部按 pro 兼容（不误伤存量）；total 的 Credits 余额不参与判定，
+# 因为余额会被消费清零，而套餐权限是稳定的。
+_PROMO_IMG_SRC=re.compile(r'<img\b[^>]*\bsrc=["\']([^"\']+)["\']',re.I)
+def _promo_img_sources(html:str)->list[str]:
+    """提取图文正文里引用的图片路径（只收 /static/uploads/ 与 /static/demo/）。"""
+    out=[]
+    for src in _PROMO_IMG_SRC.findall(str(html or '')):
+        s=str(src).strip()
+        if s.startswith(('/static/uploads/','/static/demo/')) and s not in out: out.append(s)
+    return out
+
+NO_AI_PLANS={'basic','trial'}
+def club_ai_access(c,club_id:int)->bool:
+    s=row(c.execute("SELECT plan_code FROM club_ai_subscriptions WHERE club_id=?",(club_id,)))
+    if not s: return True
+    return str(s.get('plan_code') or 'pro').lower() not in NO_AI_PLANS
+
 @app.get('/api/club/{club_id}/dashboard')
 def club_dashboard(club_id:int):
     club=club_or_404(club_id)
@@ -420,7 +440,8 @@ def club_dashboard(club_id:int):
         gmv=c.execute('SELECT COALESCE(SUM(total),0) FROM gear_orders WHERE source_club_id=?',(club_id,)).fetchone()[0]
         comm=c.execute('SELECT COALESCE(SUM(amount),0) FROM commission_ledger WHERE club_id=?',(club_id,)).fetchone()[0]
         credits=row(c.execute('SELECT * FROM ai_credit_accounts WHERE club_id=?',(club_id,)))
-    return {'club':club,'activityCount':act,'registrationCount':reg,'registrationOrderCount':reg_orders,'memberCount':mem,'gearGMV':gmv,'commission':comm,'credits':credits}
+        ai_access=club_ai_access(c,club_id)
+    return {'club':club,'activityCount':act,'registrationCount':reg,'registrationOrderCount':reg_orders,'memberCount':mem,'gearGMV':gmv,'commission':comm,'credits':credits,'aiAccess':ai_access}
 
 @app.get('/api/club/{club_id}/analytics')
 def club_business_analytics(club_id:int,window_days:int=Query(30,alias='windowDays')):
@@ -1778,7 +1799,27 @@ def update_activity(club_id:int,activity_id:int,payload:dict=Body(...)):
         if checklist_raw is not None:
             if not isinstance(checklist_raw,list): raise HTTPException(400,'checklist 必须是字符串数组')
             checklist=[str(x).strip() for x in checklist_raw if str(x).strip()][:30]
-        if not fields and checklist is None: raise HTTPException(400,'没有需要更新的字段')
+        # 2026-12-01 普通版手动详情：图文正文（promoHtml）走与 AI 直出同一条清洗口径，
+        # 前端 renderPromo 已优先渲染 detail.promoHtml（sandbox iframe + 白名单已放行）。
+        # 传 null / '' 表示清空正文（退回 blocks 渲染），不传则不动。
+        promo_html=None; promo_given='promoHtml' in payload
+        if promo_given:
+            raw=payload.get('promoHtml')
+            if raw is not None and not isinstance(raw,str): raise HTTPException(400,'promoHtml 必须是字符串')
+            promo_html=_sanitize_promo_html(raw or '')[:120000]
+        # 行程 / 费用：老板手动逐条填写（每行一项），写进 master 供 renderInfoStack 渲染。
+        itinerary=None; itinerary_given='itinerary' in payload
+        if itinerary_given:
+            raw=payload.get('itinerary')
+            if raw is not None and not isinstance(raw,list): raise HTTPException(400,'itinerary 必须是数组')
+            itinerary=[str(x).strip() for x in (raw or []) if str(x).strip()][:40]
+        fees=None; fees_given='fees' in payload
+        if fees_given:
+            raw=payload.get('fees')
+            if raw is not None and not isinstance(raw,list): raise HTTPException(400,'fees 必须是数组')
+            fees=[str(x).strip() for x in (raw or []) if str(x).strip()][:40]
+        if not fields and checklist is None and not promo_given and not itinerary_given and not fees_given:
+            raise HTTPException(400,'没有需要更新的字段')
         merged={**a,**fields}
         # Activity Master 是「事实」的权威载体，改了活动行就要一并对齐；
         # 否则 C 端详情与后台预览会出现两套日期/价格。
@@ -1794,15 +1835,31 @@ def update_activity(club_id:int,activity_id:int,payload:dict=Body(...)):
             master['priceFrom']='priced'
         if 'capacity' in fields: master['capacity']=fields['capacity']
         if checklist is not None: master['checklist']=checklist
+        if itinerary_given: master['itinerary']=itinerary or []
+        if fees_given: master['fees']=fees or []
         # 只更新「当前工作副本」；历史版本快照保持不可变（恢复某一版时会随之恢复其文案）。
         detail=jload(a.get('detail_json'),{}) or {}
+        if promo_given:
+            if promo_html:
+                detail['promoHtml']=promo_html
+                # 手动图文里插入的图片路径必须进 master.media 白名单，
+                # 否则公开代理 public_activity_media 会判 404，C 端顾客看不到图。
+                existing={str(m.get('url')) for m in (master.get('media') or []) if isinstance(m,dict)}
+                for src in _promo_img_sources(promo_html):
+                    if src not in existing and _safe_media_path(src):
+                        master.setdefault('media',[]).append({'ref':'manual_'+str(len(master.get('media') or [])),'url':src,'kind':'photo','alt':''})
+                        existing.add(src)
+            else: detail.pop('promoHtml',None)
         _sync_detail_facts(detail,merged)
         sets=','.join([f'{k}=?' for k in fields]+['activity_master_json=?','detail_json=?','updated_at=CURRENT_TIMESTAMP'])
         c.execute(f'UPDATE activities SET {sets} WHERE id=? AND club_id=?',
                   (*fields.values(),jdump(master),jdump(detail),activity_id,club_id))
         # 手工建的活动（没有走 AI 生成）也可能带着素材却一直没有封面，编辑保存时补一次。
         _auto_cover_if_empty(c,activity_id=activity_id,master=master,detail=detail)
-    return {'ok':True,'updated':sorted(list(fields.keys())+(['checklist'] if checklist is not None else []))}
+    updated=list(fields.keys())
+    for given,key in ((checklist is not None,'checklist'),(promo_given,'promoHtml'),(itinerary_given,'itinerary'),(fees_given,'fees')):
+        if given: updated.append(key)
+    return {'ok':True,'updated':sorted(updated)}
 
 
 @app.delete('/api/club/{club_id}/activities/{activity_id}')
@@ -9881,6 +9938,16 @@ def public_activity(activity_id:int, user_id:int|None=None):
         detail=a.get('detail') or {}
         if isinstance(detail,dict):
             a['detail']=sanitize_public_document({k:v for k,v in detail.items() if k in ('blocks','title','summary','subtitle','promoHtml')})
+            # 2026-12-01 手动图文详情：正文里的 /static/uploads 图片改走公开代理，
+            # 否则生产环境 /static/uploads/* 被 404（顾客看到裂图）。
+            ph=a['detail'].get('promoHtml')
+            if ph:
+                def _pub_img(m):
+                    src=m.group(1)
+                    if _safe_media_path(src):
+                        return m.group(0).replace(src,'/api/public/activities/%d/media/%s'%(activity_id,quote(src[len('/static/'):],safe='/')))
+                    return m.group(0)
+                a['detail']['promoHtml']=_PROMO_IMG_SRC.sub(_pub_img,ph)
         safe_occ_keys={'id','activity_id','club_id','start_at','end_at','price','capacity','sold','remaining','status','label','execution','package_id'}
         a['occurrences']=[{k:v for k,v in occurrence.items() if k in safe_occ_keys} for occurrence in a['occurrences']]
     return a
