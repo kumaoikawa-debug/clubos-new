@@ -1007,12 +1007,8 @@ def create_activity_manual(club_id:int,payload:dict=Body(...)):
             'price':price,'capacity':capacity,'checklist':[],'createdVia':'manual'}
     detail={'title':title,'summary':summary,'blocks':[]}
     if summary: detail['blocks'].append({'type':'lead','text':summary})
-    detail['blocks'].append({'type':'facts','items':[
-        {'label':'日期','value':event_date or '待定'},
-        {'label':'地点','value':location or '待定'},
-        {'label':'价格','value':(f'¥{price:g}' if price else '待定')},
-        {'label':'名额','value':(f'{capacity} 人' if capacity else '待定')},
-    ]})
+    # 2026-12-01 用户反馈：手动新建活动不再写入固定的「日期/地点/价格/名额」facts 模板块
+    # （存量活动的同款模板块在 public_activity 读取时过滤，两端同治）
     with conn() as c:
         _pd=_club_points_defaults(c,club_id)
         cur=c.execute('INSERT INTO activities(club_id,title,status,event_date,location,city,price,capacity,activity_master_json,detail_json,points_enabled,earn_club_points,accept_club_points,club_points_max_discount_percent,member_discount_enabled) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -9897,6 +9893,15 @@ def public_activity(activity_id:int, user_id:int|None=None):
     _pub_src,_pub_origin=_activity_source(a)
     a.pop('source_json',None)   # 原始资料属俱乐部内部资料，C 端一律不下发
     a['activityMaster']=_repair_master_media(jload(a.pop('activity_master_json'),{}),_pub_src);a['detail']=jload(a.pop('detail_json'),{});a['occurrences']=occ
+    # 2026-12-01 用户反馈：手动新建活动的固定「日期/地点/价格/名额」facts 模板块不再下发。
+    # 创建路径已停止写入；存量活动的同款模板块在这里过滤（只匹配整块四条目且顺序一致，不误伤自定义内容）。
+    _manual=(a.get('activityMaster') or {}).get('createdVia')=='manual'
+    _pd2=a.get('detail') or {}
+    if isinstance(_pd2.get('blocks'),list):
+        _pd2['blocks']=[b for b in _pd2['blocks'] if not (
+            isinstance(b,dict) and b.get('type')=='facts' and not (b.get('headline') or b.get('title'))
+            and [str((it or {}).get('label') or '') for it in (b.get('items') or [])]==['日期','地点','价格','名额'])]
+        a['detail']=_pd2
     # 2026-11-27 自定义套餐：C 端按「套餐 → 该套餐的团期」两层选择。
     # package_id 为空的团期不塞进任何套餐，仍留在顶层 occurrences，保证老活动体验零变化。
     a['packages']=[{'id':int(x['id']),'name':str(x.get('name') or ''),'note':str(x.get('note') or ''),
