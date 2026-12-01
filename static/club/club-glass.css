@@ -266,3 +266,24 @@ body.admin-workspace{background:linear-gradient(125deg,#d4ebdd 0%,#c7e6da 26%,#d
   .rf-dl{grid-template-columns:1fr}
   .rf-more{display:none}
 }
+
+/* ── 活动封面：卡片式拖拽上传（2026-12-01）───────────────────────────
+   拖入即自动裁剪上传，点「手动裁剪」进取景框；hover/dragover 只做
+   轻微材质变化（transform/opacity/border-color），不给高频拖拽加动画。 */
+.admin-workspace .act-cover{
+  display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+  padding:14px;border:1.5px dashed #c8d9cf;border-radius:16px;background:#f9fbf9;
+  transition:border-color 140ms ease-out,background-color 140ms ease-out;
+}
+.admin-workspace .act-cover.is-over{border-color:#2c755e;background:#eef7f2}
+.admin-workspace .act-cover__thumb{
+  width:160px;height:90px;flex:0 0 160px;border-radius:12px;
+  background:#edf3f1 center/cover no-repeat;
+  display:flex;align-items:center;justify-content:center;
+  color:#6b8a7b;font-size:12px;
+}
+.admin-workspace .act-cover__thumb.has{border:1px solid #dce7df}
+.admin-workspace .act-cover__ops{display:flex;flex-direction:column;gap:8px;min-width:220px}
+@media (prefers-reduced-motion:reduce){
+  .admin-workspace .act-cover{transition:none}
+}

@@ -399,7 +399,7 @@ function _occRange(o){
   const multi=!!(en&&en.md!==st.md);
   return {st,en,multi,full:en?`${st.md}（${st.wd}）${st.t} ～ ${en.md}（${en.wd}）${en.t}`:`${st.md}（${st.wd}）${st.t}`};
 }
-async function openActivity(id){try{LEADER_CTX='activity';if(LEADER_FORM){dropLeaderDraft();LEADER_FORM=null}_actOpenId=Number(id);syncActRail();let a=await api(`/api/club/${CLUB}/activities/${id}`);currentActivity=a;let conflicts=a.activityMaster?.blocking_conflicts||[];const _manualMode=ACT_MODE==='manual';const pane=$(_manualMode?'#manualActivityDetail':'#activityDetail');if(!pane)return;pane.innerHTML=`${detailNavHtml([['sec-cover','封面'],['sec-detail',_manualMode?'活动详情':'智能详情'],['sec-ops','行程与清单'],['sec-leaders','带队领队'],['sec-rules','报名与政策'],['sec-occ','团期价格']])}<div class="act-head"><div class="act-head__id"><h2>${esc(a.title)}</h2><div class="sub">${esc(a.event_date||'')} · ${esc(a.location||'')} · ${money(a.price)} · ${a.occurrences?.length||0} 个团期 · ${a.status==='draft'?'<span class="tag orange">草稿</span>':'<span class="tag">已发布</span>'}</div></div><div class="act-head__ops">${a.status==='draft'?`<button class="btn" onclick="publishActivity(${id})">发布活动</button>`:''}${_manualMode?'':'<button class="btn ghost" onclick="goContentForActivity('+id+')">去做宣发内容</button>'}<a class="btn ghost" href="${shareUrl(`/web?club_id=${CLUB}&activity=${id}&v=${_cverId(a)}`)}" target="_blank" style="text-decoration:none">打开C端</a>${a.status==='published'?`<button class="btn secondary" onclick="shareActivity(${id})">分享活动</button><button class="btn ghost" onclick="republishActivity(${id})" title="把当前这一版重新发布一次：C 端拿到的永远是最新版，这一步同时刷新 C 端版本戳，已打开的顾客页面会出现「有新版」提示">重新发布 / 同步 C 端</button>`:''}${(!_manualMode&&a.detailVersion?.canRegenerate)?`<button class="btn secondary" onclick="openRegenerateModal(${id})">重新生成 / 换一版</button>`:''}<button class="btn ghost" onclick="editActivity(${id})">编辑基本信息</button><button class="btn ghost" onclick="deleteActivity(${id})">删除活动</button></div></div>${conflicts.length?`<div class="notice warn">发现真实冲突：${conflicts.map(esc).join('；')}</div>`:''}<div class="act-meta">${_syncNoticeHtml(a)}</div><div class="card section" id="sec-cover"><div class="panel-title"><div><h3>活动封面</h3></div></div><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="width:160px;height:90px;border-radius:12px;background:#edf3f1;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;color:#6b8a7b;font-size:12px;text-align:center;${a.cover?`background-image:url('/api/club/${CLUB}/activities/${a.id}/cover')`:''}">${a.cover?'':'未设封面<br><span style="font-size:11px;opacity:.75">可点右侧自动选</span>'}</div><div style="display:flex;flex-direction:column;gap:8px"><input id="coverFile" type="file" accept="image/*"><button class="btn secondary" onclick="uploadCover(${a.id})">上传 / 替换封面</button>${_manualMode?'':'<button class="btn ghost" onclick="autoCover('+a.id+')" title="从这份资料抽出的照片里挑一张做封面（优先沿用详情首图）">智能从素材选一张</button>'}</div></div></div><div id="sec-detail"><div class="act-secbar"><span class="sub">${_manualMode?'活动详情 · 手动图文排版':'活动详情 · 支持手动图文排版'}</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" onclick="togglePromoEditor(${id})">✏️ 编辑图文详情</button></span></div>${renderPromo(a.detail,a.activityMaster,{hideButton:true})}</div><div id="sec-ops"><div class="act-secbar"><span class="sub">行程与清单 · 可手动编辑</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" onclick="toggleOpsEditor(${id})">编辑行程 / 费用 / 清单</button><button class="btn ghost sm" type="button" onclick="editGearList(${id})">🧰 编辑装备清单</button></span></div>${renderInfoStack(a.activityMaster,{gear:a.gearRecommendations,manage:true,skip:infoStackSkip(a.detail,a.activityMaster)})}</div>${renderLeaderCard(a,id)}<div id="sec-rules">${pointsPolicyCard(a)}${refundPolicyCard(a)}${participantPolicyCard(a)}</div>${window.renderPackageSection?renderPackageSection(a,id):''}<div class="card section" id="sec-occ"><div class="panel-title"><h3>团期 / 价格 / 名额</h3><button class="btn secondary" onclick="quickAddOccurrence(${id})">＋ 添加团期</button></div>${(a.occurrences||[]).map(o=>{const oc=_occRange(o),lbl=String(o.label||'').trim();const multi=!!(oc&&oc.multi);const title=lbl||(oc?(multi?oc.st.md+' ～ '+oc.en.md:oc.st.md):'团期');const sub=lbl?(oc?oc.full+' · ':'')+(multi?'多日行程 · ':'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity:(oc?(multi?oc.st.wd+' '+oc.st.t+' 出发 · '+oc.en.wd+' '+oc.en.t+' 返程 · ':oc.st.wd+' '+oc.st.t+' · '):'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity;const tag=multi&&!/～|~/.test(lbl)?' <span class="tag">多日</span>':'';/* 团期行此前只有文字、没有任何操作入口：老板改不了时间/价格/名额（用户截图实证）。
+async function openActivity(id){try{LEADER_CTX='activity';if(LEADER_FORM){dropLeaderDraft();LEADER_FORM=null}_actOpenId=Number(id);syncActRail();let a=await api(`/api/club/${CLUB}/activities/${id}`);currentActivity=a;let conflicts=a.activityMaster?.blocking_conflicts||[];const _manualMode=ACT_MODE==='manual';const _opsHtml=_manualMode?'':`<div id="sec-ops"><div class="act-secbar"><span class="sub">行程与清单 · 可手动编辑</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" onclick="toggleOpsEditor(${id})">编辑行程 / 费用 / 清单</button><button class="btn ghost sm" type="button" onclick="editGearList(${id})">🧰 编辑装备清单</button></span></div>${renderInfoStack(a.activityMaster,{gear:a.gearRecommendations,manage:true,skip:infoStackSkip(a.detail,a.activityMaster)})}</div>`;const _navHtml=detailNavHtml([['sec-cover','封面'],['sec-detail',_manualMode?'活动详情':'智能详情']].concat(_manualMode?[]:[['sec-ops','行程与清单']]).concat([['sec-leaders','带队领队'],['sec-rules','报名与政策'],['sec-occ','团期价格']]));const pane=$(_manualMode?'#manualActivityDetail':'#activityDetail');if(!pane)return;pane.innerHTML=`${_navHtml}<div class="act-head"><div class="act-head__id"><h2>${esc(a.title)}</h2><div class="sub">${esc(a.event_date||'')} · ${esc(a.location||'')} · ${money(a.price)} · ${a.occurrences?.length||0} 个团期 · ${a.status==='draft'?'<span class="tag orange">草稿</span>':'<span class="tag">已发布</span>'}</div></div><div class="act-head__ops">${a.status==='draft'?`<button class="btn" onclick="publishActivity(${id})">发布活动</button>`:''}${_manualMode?'':'<button class="btn ghost" onclick="goContentForActivity('+id+')">去做宣发内容</button>'}<a class="btn ghost" href="${shareUrl(`/web?club_id=${CLUB}&activity=${id}&v=${_cverId(a)}`)}" target="_blank" style="text-decoration:none">打开C端</a>${a.status==='published'?`<button class="btn secondary" onclick="shareActivity(${id})">分享活动</button><button class="btn ghost" onclick="republishActivity(${id})" title="把当前这一版重新发布一次：C 端拿到的永远是最新版，这一步同时刷新 C 端版本戳，已打开的顾客页面会出现「有新版」提示">重新发布 / 同步 C 端</button>`:''}${(!_manualMode&&a.detailVersion?.canRegenerate)?`<button class="btn secondary" onclick="openRegenerateModal(${id})">重新生成 / 换一版</button>`:''}<button class="btn ghost" onclick="editActivity(${id})">编辑基本信息</button><button class="btn ghost" onclick="deleteActivity(${id})">删除活动</button></div></div>${conflicts.length?`<div class="notice warn">发现真实冲突：${conflicts.map(esc).join('；')}</div>`:''}<div class="act-meta">${_syncNoticeHtml(a)}</div><div class="card section" id="sec-cover"><div class="panel-title"><div><h3>活动封面</h3><div class="sub" style="margin-top:4px">把图片拖进卡片或点「选择图片」；上传时自动裁到封面最佳视觉（16:9），也可手动裁剪。</div></div></div><div class="act-cover" id="actCoverDrop"><div class="act-cover__thumb${a.cover?' has':''}" style="${a.cover?`background-image:url('/api/club/${CLUB}/activities/${a.id}/cover')`:''}">${a.cover?'':'<span>未设封面</span>'}</div><div class="act-cover__ops"><input id="coverFile" type="file" accept="image/*" style="display:none" onchange="coverPicked()"><button class="btn secondary" type="button" onclick="document.getElementById('coverFile').click()">选择图片</button><button class="btn ghost" type="button" onclick="uploadCover(${a.id},true)">✂️ 手动裁剪</button>${_manualMode?'':'<button class="btn ghost" type="button" onclick="autoCover('+a.id+')" title="从这份资料抽出的照片里挑一张做封面（优先沿用详情首图）">智能从素材选一张</button>'}<div class="sub" id="coverPickName" style="margin-top:2px">拖入图片后自动裁剪上传</div></div></div></div><div id="sec-detail"><div class="act-secbar"><span class="sub">${_manualMode?'活动详情 · 手动图文排版':'活动详情 · 支持手动图文排版'}</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" onclick="togglePromoEditor(${id})">✏️ 编辑图文详情</button></span></div>${renderPromo(a.detail,a.activityMaster,{hideButton:true})}</div>${_opsHtml}${renderLeaderCard(a,id)}<div id="sec-rules">${pointsPolicyCard(a)}${refundPolicyCard(a)}${participantPolicyCard(a)}</div>${window.renderPackageSection?renderPackageSection(a,id):''}<div class="card section" id="sec-occ"><div class="panel-title"><h3>团期 / 价格 / 名额</h3><button class="btn secondary" onclick="quickAddOccurrence(${id})">＋ 添加团期</button></div>${(a.occurrences||[]).map(o=>{const oc=_occRange(o),lbl=String(o.label||'').trim();const multi=!!(oc&&oc.multi);const title=lbl||(oc?(multi?oc.st.md+' ～ '+oc.en.md:oc.st.md):'团期');const sub=lbl?(oc?oc.full+' · ':'')+(multi?'多日行程 · ':'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity:(oc?(multi?oc.st.wd+' '+oc.st.t+' 出发 · '+oc.en.wd+' '+oc.en.t+' 返程 · ':oc.st.wd+' '+oc.st.t+' · '):'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity;const tag=multi&&!/～|~/.test(lbl)?' <span class="tag">多日</span>':'';/* 团期行此前只有文字、没有任何操作入口：老板改不了时间/价格/名额（用户截图实证）。
    现在每行都给出「改时间 / 价格」与「删除」；并把两种容易被当成 bug 的状态直接标出来：
    ¥0 不是出错而是「价格待定」（成本表来源的活动在俱乐部定价前会归零），
    已停止报名的团期也要一眼可见，否则老板会以为 C 端还能报。 */
@@ -574,7 +574,75 @@ async function regenerateDetail(id,direction,refreshFacts){
   finally{ _regenDetailBusy=false; }
 }
 async function autoCover(id){try{const r=await api(`/api/club/${CLUB}/activities/${id}/cover/auto`,{method:'POST'});toast(r&&r.ref?`已选用素材 ${r.ref} 作封面`:'封面已自动设置');window.channelRenderResetCtx&&channelRenderResetCtx(Number(id));await openActivity(id);await loadActivities()}catch(e){showAlert({title:'没能自动选封面',message:e.message})}}
-async function uploadCover(id){let f=$('#coverFile')?.files?.[0];if(!f){toast('请先选择一张图片');return}let fd=new FormData();fd.append('file',f);try{await api(`/api/club/${CLUB}/activities/${id}/cover`,{method:'POST',body:fd});toast('封面已更新');window.channelRenderResetCtx&&channelRenderResetCtx(Number(id));await openActivity(id);await loadActivities()}catch(e){showAlert({title:'操作失败',message:e.message})}}
+/* 封面上传：卡片拖拽 + 自动裁剪（16:9 cover 居中）+ 手动取景（campCropOpen）。
+   裁剪在浏览器 canvas 完成，仍以单文件 POST 到原 /cover 端点，后端契约不变。 */
+function _coverCanvas(file,crop){
+  return new Promise((resolve,reject)=>{
+    const url=URL.createObjectURL(file),im=new Image();
+    im.onload=()=>{
+      try{
+        const nw=im.naturalWidth,nh=im.naturalHeight,ar=16/9;
+        let sx=0,sy=0,sw=nw,sh=nh;
+        if(crop&&crop.length===4){sx=crop[0]*nw;sy=crop[1]*nh;sw=crop[2]*nw;sh=crop[3]*nh}
+        else if(nw/nh>ar){sw=Math.round(nh*ar);sx=Math.round((nw-sw)/2)}
+        else{sh=Math.round(nw/ar);sy=Math.round((nh-sh)/2)}
+        sw=Math.max(1,Math.min(sw,nw-sx));sh=Math.max(1,Math.min(sh,nh-sy));
+        const out=document.createElement('canvas');
+        out.width=Math.min(1600,Math.round(sw));out.height=Math.max(1,Math.round(out.width/(sw/sh)));
+        out.getContext('2d').drawImage(im,sx,sy,sw,sh,0,0,out.width,out.height);
+        out.toBlob(b=>{URL.revokeObjectURL(url);resolve(b)},'image/jpeg',0.92);
+      }catch(e){URL.revokeObjectURL(url);reject(e)}
+    };
+    im.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('图片加载失败'))};
+    im.src=url;
+  });
+}
+async function _coverUploadBlob(id,blob){
+  if(!blob)return;
+  const fd=new FormData();fd.append('file',blob,'cover.jpg');
+  await api(`/api/club/${CLUB}/activities/${id}/cover`,{method:'POST',body:fd});
+  toast('封面已更新（已裁到最佳视觉）');
+  window.channelRenderResetCtx&&channelRenderResetCtx(Number(id));
+  await openActivity(id);await loadActivities();
+}
+async function uploadCover(id,manual){
+  const f=$('#coverFile')?.files?.[0];if(!f){toast('请先选择一张图片');return}
+  try{
+    let blob=null;
+    if(manual){
+      if(typeof window.campCropOpen!=='function'){toast('裁剪组件未加载，请刷新页面后重试');return}
+      const url=URL.createObjectURL(f);
+      let params=null;
+      try{params=await window.campCropOpen({src:url,ratio:'16:9',title:'裁剪活动封面',nested:false,modes:true})}finally{try{URL.revokeObjectURL(url)}catch(e){}}
+      if(!params)return;
+      blob=await _coverCanvas(f,params.crop);
+    }else{
+      blob=await _coverCanvas(f,null);
+    }
+    await _coverUploadBlob(id,blob);
+  }catch(e){showAlert({title:'操作失败',message:e.message})}
+}
+/* 选图后自动裁剪上传；文件名即时反馈，避免用户以为「选了没上传」。 */
+async function coverPicked(){
+  const id=Number(_actOpenId)||0;
+  const f=$('#coverFile')?.files?.[0];if(!f)return;
+  const n=$('#coverPickName');if(n)n.textContent='已选 '+f.name+' · 正在自动裁剪…';
+  await uploadCover(id,false);
+}
+/* 拖拽卡片：拖入即自动裁剪上传；dragover 只做高亮，不触发上传。 */
+function initCoverDrop(){
+  document.addEventListener('dragover',e=>{const z=e.target.closest&&e.target.closest('#actCoverDrop');if(z){e.preventDefault();z.classList.add('is-over')}});
+  document.addEventListener('dragleave',e=>{const z=e.target.closest&&e.target.closest('#actCoverDrop');if(z)z.classList.remove('is-over')});
+  document.addEventListener('drop',e=>{
+    const z=e.target.closest&&e.target.closest('#actCoverDrop');if(!z)return;
+    e.preventDefault();z.classList.remove('is-over');
+    const f=e.dataTransfer?.files?.[0];if(!f||!/^image\//.test(f.type)){toast('请拖入图片文件');return}
+    const inp=$('#coverFile');if(!inp)return;
+    try{const dt=new DataTransfer();dt.items.add(f);inp.files=dt.files}catch(err){return}
+    coverPicked();
+  });
+}
+initCoverDrop();
 $('#createForm').onsubmit=async e=>{
   e.preventDefault();let b=$('#genBtn');b.disabled=true;b.textContent='智能正在读资料、选图并排版…';
   try{
@@ -4667,7 +4735,7 @@ async function actCatImage(id,input){
 }
 /* 活动详情注入「活动分类」卡：不改动 openActivity 的巨型模板，包一层在渲染完成后插入。 */
 function injectActivityCats(a){
-  const pane=document.getElementById('activityDetail');if(!pane)return;
+  const pane=document.getElementById(ACT_MODE==='manual'?'manualActivityDetail':'activityDetail')||document.getElementById('activityDetail');if(!pane)return;
   const old=pane.querySelector('#sec-cats');if(old)old.remove();
   a=a||currentActivity; if(!a)return;
   const sel=new Set((a.categoryIds||[]).map(Number));
@@ -4680,7 +4748,7 @@ function injectActivityCats(a){
   else pane.appendChild(card);
 }
 async function saveActivityCats(id){
-  const pane=document.getElementById('activityDetail');if(!pane)return;
+  const pane=document.getElementById(ACT_MODE==='manual'?'manualActivityDetail':'activityDetail')||document.getElementById('activityDetail');if(!pane)return;
   const ids=[...pane.querySelectorAll('#sec-cats input[type=checkbox]:checked')].map(x=>Number(x.value));
   try{
     await api(`/api/club/${CLUB}/activities/${id}/categories`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({categoryIds:ids})});

@@ -67,6 +67,8 @@
           + '<div class="ccrop__bar"><span class="ccrop__lb">显示比例</span>'
           + Object.keys(RATIOS).map(function (r) { return '<button type="button" class="ccrop__ratio" data-r="' + r + '">' + r + '</button>'; }).join('')
           + '<button type="button" class="ccrop__auto" id="ccropAuto">自动适配最佳范围</button>'
+          + (opt.modes ? '<button type="button" class="ccrop__preset" data-mode="normal">普通模式</button>'
+              + '<button type="button" class="ccrop__preset" data-mode="large">大图模式</button>' : '')
           + '<button type="button" class="ccrop__reset" id="ccropReset">重置</button></div>'
           + '<div class="ccrop__bar"><span class="ccrop__lb">缩放</span>'
           + '<input type="range" id="ccropZoom" min="1" max="3" step="0.01" value="1">'
@@ -84,7 +86,7 @@
              uxRegisterOverlay 会把宿主（营位/营地/商品编辑弹窗）整个 uxClose 掉 ——
              用户视角＝点了「上传并手动裁剪」，编辑页闪退消失，裁剪完只能重新进来从头编辑。
              裁剪窗永远从某个弹层内触发，属注释里定义的「嵌套弹层」，这里显式声明。 */
-          nested: true,
+          nested: opt.nested !== false,   /* 封面上传从详情页触发（非弹层内），需显式 false 避免宿主被关 */
           foot: '<button class="btn ghost" type="button" data-cancel>取消</button>'
             + '<button class="btn" type="button" data-ok>使用这张取景</button>',
           onClose: function () { if (!settled) { settled = true; resolve(null); } }
@@ -160,6 +162,15 @@
         });
         ov.querySelectorAll('.ccrop__ratio').forEach(function (b) {
           b.addEventListener('click', function () { ratio = b.getAttribute('data-r'); reset(); });
+        });
+        /* 快捷模式（封面用）：普通 = 16:9 全景，大图 = 4:3 突出主体；
+           与比例按钮共用同一份状态，避免两套真相。 */
+        ov.querySelectorAll('.ccrop__preset').forEach(function (b) {
+          b.addEventListener('click', function () {
+            ratio = b.getAttribute('data-mode') === 'large' ? '4:3' : '16:9';
+            ov.querySelectorAll('.ccrop__preset').forEach(function (x) { x.classList.toggle('on', x === b); });
+            zoom = 1; zoomEl.value = '1'; layout(); centerOnFocus();
+          });
         });
         ov.querySelector('#ccropAuto').addEventListener('click', function () { reset(); });
         ov.querySelector('#ccropReset').addEventListener('click', function () { focus = { x: .5, y: .5 }; reset(); });
