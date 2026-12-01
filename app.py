@@ -455,11 +455,18 @@ def club_business_analytics(club_id:int,window_days:int=Query(30,alias='windowDa
 def club_activities(club_id:int):
     # 积分策略页要在列表里直接看到每场活动的积分规则，因此把 7 个积分列一起带出来，
     # 免得页面上为每一行再打一次 points-policy。
-    with conn() as c:return rows(c.execute('''SELECT id,title,status,event_date,location,city,price,capacity,created_at,cover,
-        points_enabled,earn_club_points,accept_club_points,club_points_max_discount_percent,
-        accept_gear_points,gear_points_max_discount_amount,club_points_earn_rate_override,
-        member_discount_enabled
-        FROM activities WHERE club_id=? ORDER BY id DESC''',(club_id,)))
+    with conn() as c:
+        _rows=rows(c.execute('''SELECT id,title,status,event_date,location,city,price,capacity,created_at,cover,
+            points_enabled,earn_club_points,accept_club_points,club_points_max_discount_percent,
+            accept_gear_points,gear_points_max_discount_amount,club_points_earn_rate_override,
+            member_discount_enabled,activity_master_json
+            FROM activities WHERE club_id=? ORDER BY id DESC''',(club_id,)))
+    # 手动发活动页（2026-12-02）要按 createdVia='manual' 过滤；列表原本不带 activityMaster，
+    # 这里只提取这一个轻量标记，不放大 payload。
+    for _a in _rows:
+        try: _a['createdVia']=(jload(_a.pop('activity_master_json'),{}) or {}).get('createdVia')
+        except Exception: _a.pop('activity_master_json',None); _a['createdVia']=None
+    return _rows
 
 # ===== 活动详情版本：生成 / 重新生成 / 恢复上一版 =====
 # 老板对第一版不满意时必须能「换一版」，而换一版的前提是原始资料还在。
@@ -1818,7 +1825,22 @@ def update_activity(club_id:int,activity_id:int,payload:dict=Body(...)):
             raw=payload.get('fees')
             if raw is not None and not isinstance(raw,list): raise HTTPException(400,'fees 必须是数组')
             fees=[str(x).strip() for x in (raw or []) if str(x).strip()][:40]
-        if not fields and checklist is None and not promo_given and not itinerary_given and not fees_given:
+        # 装备清单分组（2026-12-02）：老板可手动增删 AI 抓取的装备条目。写 master.checklistGroups
+        # （required / suggested / public 三组），并把三组拍平去重回写 master.checklist，
+        # 兼容仍直接读 checklist 的旧链路；_gear_plan_for 会从 checklistGroups 派生
+        # gearRecommendations.groups，C 端出行装备与商城匹配随之同步。
+        ck_groups=None; ck_given='checklistGroups' in payload
+        if ck_given:
+            raw=payload.get('checklistGroups')
+            if raw is not None and not isinstance(raw,dict): raise HTTPException(400,'checklistGroups 必须是对象')
+            if raw is not None:
+                ck_groups={}
+                for _k in ('required','suggested','public'):
+                    _v=raw.get(_k)
+                    if _v is None: ck_groups[_k]=[]
+                    elif not isinstance(_v,list): raise HTTPException(400,f'checklistGroups.{_k} 必须是数组')
+                    else: ck_groups[_k]=[str(x).strip() for x in _v if str(x).strip()][:30]
+        if not fields and checklist is None and not promo_given and not itinerary_given and not fees_given and not ck_given:
             raise HTTPException(400,'没有需要更新的字段')
         merged={**a,**fields}
         # Activity Master 是「事实」的权威载体，改了活动行就要一并对齐；
@@ -1837,6 +1859,12 @@ def update_activity(club_id:int,activity_id:int,payload:dict=Body(...)):
         if checklist is not None: master['checklist']=checklist
         if itinerary_given: master['itinerary']=itinerary or []
         if fees_given: master['fees']=fees or []
+        if ck_groups is not None:
+            master['checklistGroups']=ck_groups
+            _flat=[]
+            for _t in ck_groups['required']+ck_groups['suggested']+ck_groups['public']:
+                if _t and _t not in _flat: _flat.append(_t)
+            master['checklist']=_flat   # 拍平兜底：只读 checklist 的旧链路 / 老前端也能看到同一份清单
         # 只更新「当前工作副本」；历史版本快照保持不可变（恢复某一版时会随之恢复其文案）。
         detail=jload(a.get('detail_json'),{}) or {}
         if promo_given:
@@ -1857,7 +1885,7 @@ def update_activity(club_id:int,activity_id:int,payload:dict=Body(...)):
         # 手工建的活动（没有走 AI 生成）也可能带着素材却一直没有封面，编辑保存时补一次。
         _auto_cover_if_empty(c,activity_id=activity_id,master=master,detail=detail)
     updated=list(fields.keys())
-    for given,key in ((checklist is not None,'checklist'),(promo_given,'promoHtml'),(itinerary_given,'itinerary'),(fees_given,'fees')):
+    for given,key in ((checklist is not None,'checklist'),(promo_given,'promoHtml'),(itinerary_given,'itinerary'),(fees_given,'fees'),(ck_groups is not None,'checklistGroups')):
         if given: updated.append(key)
     return {'ok':True,'updated':sorted(updated)}
 

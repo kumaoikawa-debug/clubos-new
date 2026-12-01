@@ -17,6 +17,10 @@ navInit();window.go=v=>{document.querySelector(`.nav button[data-view="${v}"]`)?
     const t=e.target instanceof Element?e.target:null; if(!t||CLUB_AI_ACCESS)return;
     const smartBtn=t.closest('button[onclick*="createModal"]');
     if(smartBtn){e.preventDefault();e.stopImmediatePropagation();clubAiGate('智能发活动');return;}
+    /* 双入口选择卡上的「智能发活动」：普通版同样拦截（卡片走 enterActMode('smart')，
+       不含 createModal，必须单独覆盖，否则普通版可绕过门控进智能页面）。 */
+    const smartCard=t.closest('button[onclick*="enterActMode(\'smart\')"]');
+    if(smartCard){e.preventDefault();e.stopImmediatePropagation();clubAiGate('智能发活动');return;}
     const navBtn=t.closest('.nav button[data-view]');
     if(navBtn&&AI_VIEWS.has(navBtn.dataset.view)){
       const label=navBtn.dataset.view==='content-recap'?'活动回顾':'宣发渠道';
@@ -24,7 +28,18 @@ navInit();window.go=v=>{document.querySelector(`.nav button[data-view="${v}"]`)?
     }
   },true);
 })();
-window.onView=async v=>{if(v==='activities')await loadActivities();if(v==='actcats')await loadActCats();if(v==='content'||v==='content-channel'||v==='content-recap'||v==='content-list')await loadContent();if(v==='regs'||v==='regs-list'||v==='regs-refund')await loadRegs();if(v==='execution')await loadExecution();if(v==='members'||v==='members-list'||v==='members-tiers'||v==='members-benefits'||v==='members-mall')await loadMembers();if(v==='mall'||v==='mall-overview'||v==='mall-products'||v==='mall-orders'||v==='mall-aftersales'||v==='mall-settle')await loadMall();if(v==='analytics')await loadClubBI();if(v==='order-info')await orderInfoLoad();if(v==='points')await loadPointsPolicy();if(v==='info')await loadInfoCenter();if(v==='camp')await loadCamp();if(v==='settings')await setTab(SETTINGS_TAB);if(v==='staffperms')await loadStaffPerms()}
+/* 侧栏点「活动中心」→ 回到双入口选择卡（用户明确要求：点活动中心首先出来「智能发活动 /
+   手动发活动」两个选择）。程序性 go('activities')（创建成功 / goActivity 等）不经侧栏，
+   保留当前模式不中断操作。 */
+(function(){
+  document.addEventListener('click',e=>{
+    const t=e.target instanceof Element?e.target:null;if(!t)return;
+    /* isTrusted：go() 的程序性 .click()（创建活动成功 / goActivity 跳转）不算侧栏点击，
+       不重置模式；只有真实点侧栏「活动中心」才回选择卡。 */
+    if(e.isTrusted&&t.closest('.nav button[data-view="activities"]'))resetActMode();
+  },true);
+})();
+window.onView=async v=>{if(v==='activities'){if(!ACT_MODE)showActMode();else if(ACT_MODE==='manual')await loadManualActs();else await loadActivities()}if(v==='actcats')await loadActCats();if(v==='content'||v==='content-channel'||v==='content-recap'||v==='content-list')await loadContent();if(v==='regs'||v==='regs-list'||v==='regs-refund')await loadRegs();if(v==='execution')await loadExecution();if(v==='members'||v==='members-list'||v==='members-tiers'||v==='members-benefits'||v==='members-mall')await loadMembers();if(v==='mall'||v==='mall-overview'||v==='mall-products'||v==='mall-orders'||v==='mall-aftersales'||v==='mall-settle')await loadMall();if(v==='analytics')await loadClubBI();if(v==='order-info')await orderInfoLoad();if(v==='points')await loadPointsPolicy();if(v==='info')await loadInfoCenter();if(v==='camp')await loadCamp();if(v==='settings')await setTab(SETTINGS_TAB);if(v==='staffperms')await loadStaffPerms()}
 /* 侧栏「设置中枢」入口：跳到独立的能力总览页 settings-hub.html，
    自动带上当前 club_id 与 sharecode（沿用当前页 query，避免二次鉴权失败）。
    注意用绝对路径 /static/club/settings-hub.html，SPA 入口在根路径，相对路径会 404。 */
@@ -280,7 +295,26 @@ async function testWecom(){
    过去 #activityRows 里又套了一层 .act-grid：外层网格只给内层一个格子宽，
    于是卡片被压成一列、右边永远空一大片。现在去掉嵌套，改成「左栏活动 + 右栏预览」。 */
 let _acts=[],_actOpenId=null;
+/* 活动中心双入口（2026-12-02）：ACT_MODE=null 时显示选择卡；'smart'=智能发活动（原页面），
+   'manual'=手动发活动（无 AI 功能的独立页面）。侧栏点「活动中心」由捕获监听重置回选择卡，
+   程序性跳转（创建活动成功、goActivity 等）保留当前模式不中断操作。 */
+let ACT_MODE=null;
+function _isManualAct(a){return String((a&&(a.activityMaster?.createdVia||a.createdVia))||'')==='manual'}
+function showActMode(){
+  const ch=$('#actMode'),sm=$('#actSmart'),mn=$('#actManual');
+  if(!ch)return;
+  ch.style.display=ACT_MODE?'none':'';
+  if(sm)sm.style.display=ACT_MODE==='smart'?'':'none';
+  if(mn)mn.style.display=ACT_MODE==='manual'?'':'none';
+}
+function enterActMode(mode){
+  ACT_MODE=(mode==='manual')?'manual':'smart';
+  showActMode();
+  if(ACT_MODE==='manual')loadManualActs();else loadActivities();
+}
+function resetActMode(){ACT_MODE=null;showActMode()}
 async function loadActivities(){
+  if(ACT_MODE==='manual')return loadManualActs();
   skel('#activityRows',6);
   try{
   const s=$('#activitySearch'); if(s&&!s.__wired){s.__wired=true;s.oninput=()=>renderActivityList()}
@@ -293,6 +327,16 @@ async function loadActivities(){
   }catch(e){loaderError('#activityRows',e,'活动列表加载失败')}
 }
 function actDateKey(a){const m=String(a.event_date||'').match(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})/);if(!m)return '';return m[1]+'-'+String(m[2]).padStart(2,'0')+'-'+String(m[3]).padStart(2,'0')}
+/* 手动模式 rail：只列 createdVia='manual' 的活动（create_activity_manual 落库时打的标记）。 */
+async function loadManualActs(){
+  skel('#manualActivityRows',6);
+  try{
+    const s=$('#manualActivitySearch');
+    if(s&&!s.__wired){s.__wired=true;s.oninput=()=>renderActivityList()}
+    _acts=await api(`/api/club/${CLUB}/activities`);
+    renderActivityList();
+  }catch(e){loaderError('#manualActivityRows',e,'活动列表加载失败')}
+}
 function actSorter(sort){
   return {'date-asc':(x,y)=>(x.k||'9999').localeCompare(y.k||'9999')||(x.a.id-y.a.id),
           'date-desc':(x,y)=>(y.k||'0000').localeCompare(x.k||'0000')||(y.a.id-x.a.id),
@@ -315,25 +359,33 @@ function activityMini(a,k){
     +`<span class="act-mini__ops"><button type="button" class="act-op" onclick="event.stopPropagation();editActivity(${a.id})">编辑</button><button type="button" class="act-op act-op--danger" onclick="event.stopPropagation();deleteActivity(${a.id})">删除</button></span>`+`</div>`;
 }
 function renderActivityList(){
-  const box=$('#activityRows'); if(!box)return;
-  const q=($('#activitySearch')?.value||'').trim().toLowerCase();
-  const sort=$('#activitySort')?.value||'date-asc';
-  /* 城市筛选（2026-10-23）：把活动按城市归组填充下拉（保留当前选择），再过滤。 */
-  const cf=$('#activityCity'); const curCity=cf?cf.value:'all';
-  const cityCounts={};
-  _acts.forEach(a=>{const c=actCityTag(a);if(c)cityCounts[c]=(cityCounts[c]||0)+1});
-  const cities=Object.keys(cityCounts).sort((a,b)=>(cityCounts[b]||0)-(cityCounts[a]||0));
-  if(cf){let opts='<option value="all">全部城市</option>';for(const c of cities)opts+=`<option value="${esc(c)}">${esc(c)}（${cityCounts[c]}）</option>`;cf.innerHTML=opts;if(curCity)cf.value=curCity;}
-  const cityF=(cf&&cf.value&&cf.value!=='all')?cf.value:'all';
-  let rows=_acts.map(a=>({a,k:actDateKey(a)})).filter(({a})=>{
-    if(cityF!=='all'&&actCityTag(a)!==cityF)return false;
-    if(!q)return true;
-    return [a.title,a.location,a.event_date,a.status,String(a.price)].filter(Boolean).join(' ').toLowerCase().includes(q);
-  });
-  rows.sort(actSorter(sort));
-  const cnt=$('#actRailCount'); if(cnt)cnt.textContent=(q||cityF!=='all'?`${rows.length} / ${_acts.length}`:`${rows.length}`)+' 场活动';
+  const manual=ACT_MODE==='manual';
+  const box=$(manual?'#manualActivityRows':'#activityRows'); if(!box)return;
+  const q=($(manual?'#manualActivitySearch':'#activitySearch')?.value||'').trim().toLowerCase();
+  let rows=_acts.filter(a=>manual?_isManualAct(a):true).map(a=>({a,k:actDateKey(a)}));
+  if(manual){
+    if(q)rows=rows.filter(({a})=>[a.title,a.location,a.event_date,String(a.price)].filter(Boolean).join(' ').toLowerCase().includes(q));
+    rows.sort(actSorter('date-asc'));
+    const cnt=$('#manualActRailCount'); if(cnt)cnt.textContent=(q?`${rows.length} / ${_acts.filter(_isManualAct).length}`:`${rows.length}`)+' 场活动';
+  }else{
+    const sort=$('#activitySort')?.value||'date-asc';
+    /* 城市筛选（2026-10-23）：把活动按城市归组填充下拉（保留当前选择），再过滤。 */
+    const cf=$('#activityCity'); const curCity=cf?cf.value:'all';
+    const cityCounts={};
+    _acts.forEach(a=>{const c=actCityTag(a);if(c)cityCounts[c]=(cityCounts[c]||0)+1});
+    const cities=Object.keys(cityCounts).sort((a,b)=>(cityCounts[b]||0)-(cityCounts[a]||0));
+    if(cf){let opts='<option value="all">全部城市</option>';for(const c of cities)opts+=`<option value="${esc(c)}">${esc(c)}（${cityCounts[c]}）</option>`;cf.innerHTML=opts;if(curCity)cf.value=curCity;}
+    const cityF=(cf&&cf.value&&cf.value!=='all')?cf.value:'all';
+    rows=rows.filter(({a})=>{
+      if(cityF!=='all'&&actCityTag(a)!==cityF)return false;
+      if(!q)return true;
+      return [a.title,a.location,a.event_date,a.status,String(a.price)].filter(Boolean).join(' ').toLowerCase().includes(q);
+    });
+    rows.sort(actSorter(sort));
+    const cnt=$('#actRailCount'); if(cnt)cnt.textContent=(q||cityF!=='all'?`${rows.length} / ${_acts.length}`:`${rows.length}`)+' 场活动';
+  }
   box.innerHTML=rows.map(({a,k})=>activityMini(a,k)).join('')
-    ||`<div class="reg-none">${q?'没有匹配的活动，换个关键词或清空搜索。':'还没有活动，点右上角「＋ 智能发活动」。'}</div>`;
+    ||`<div class="reg-none">${q?'没有匹配的活动，换个关键词或清空搜索。':(manual?'还没有手动创建的活动，点右上角「＋ 手动新建」。':'还没有活动，点右上角「＋ 智能发活动」。')}</div>`;
   syncActRail();
 }
 function goActivity(id){_actOpenId=Number(id);go('activities');openActivity(Number(id))}
@@ -347,29 +399,7 @@ function _occRange(o){
   const multi=!!(en&&en.md!==st.md);
   return {st,en,multi,full:en?`${st.md}（${st.wd}）${st.t} ～ ${en.md}（${en.wd}）${en.t}`:`${st.md}（${st.wd}）${st.t}`};
 }
-/* 「这份详情是按哪些资料做的」必须在页面上说清：方案 + 额外照片一起上传时，光看成品
-   根本判断不出 AI 读了哪份文件（2026-10-09 用户反馈）。数据来自后端 sourceInfo，
-   它只回文件名 / 字数 / 张数，不回资料正文（正文属俱乐部内部资料，任何前端都不下发）。 */
-function activitySourceLine(a){
-  const si=(a&&a.sourceInfo)||{};
-  if(!si.available||si.reconstructed)return '';
-  const plans=(si.planFiles||[]).filter(Boolean),photos=Number(si.photoCount||0),extras=(si.photoFiles||[]).length;
-  const lk=(si.link&&si.link.url)?si.link:null;
-  /* 链接抓回来的图在 source 里就是 link_01.jpg 这种文件，混在「单独上传」里说会误导。 */
-  const linkPhotos=(si.photoFiles||[]).filter(n=>/^link_\d+\./i.test(String(n||''))).length;
-  const bits=[];
-  if(lk){
-    /* 有链接时不再说「没有上传方案文件」—— 那就是误导，老板明明给了资料。 */
-    bits.push('依据链接《'+esc(lk.title||lk.url)+'》（读到 '+Number(si.textLength||0)+' 字）');
-  }else{
-    bits.push(plans.length?('活动方案《'+plans.map(esc).join('》《')+'》'
-      +(si.hasPlanText?('（读到 '+Number(si.textLength||0)+' 字）'):'（未读到文字）')):'没有上传方案文件');
-  }
-  if(photos)bits.push(lk&&linkPhotos?`可用照片 ${photos} 张（链接配图 ${linkPhotos} 张）`:`可用照片 ${photos} 张`);
-  if(extras-linkPhotos>0)bits.push('其中单独上传 '+(extras-linkPhotos)+' 张');
-  return '<div class="sub" style="margin-top:6px">'+(lk?'本场按链接生成：':'本场按上传资料生成：')+bits.join(' · ')+'</div>';
-}
-async function openActivity(id){try{LEADER_CTX='activity';if(LEADER_FORM){dropLeaderDraft();LEADER_FORM=null}_actOpenId=Number(id);syncActRail();let a=await api(`/api/club/${CLUB}/activities/${id}`);currentActivity=a;let conflicts=a.activityMaster?.blocking_conflicts||[];const pane=$('#activityDetail');if(!pane)return;pane.innerHTML=`${detailNavHtml([['sec-cover','封面'],['sec-detail','智能详情'],['sec-ops','行程与清单'],['sec-leaders','带队领队'],['sec-rules','报名与政策'],['sec-occ','团期价格']])}<div class="act-head"><div class="act-head__id"><h2>${esc(a.title)}</h2><div class="sub">${esc(a.event_date||'')} · ${esc(a.location||'')} · ${money(a.price)} · ${a.occurrences?.length||0} 个团期 · ${a.status==='draft'?'<span class="tag orange">草稿</span>':'<span class="tag">已发布</span>'}</div></div><div class="act-head__ops">${a.status==='draft'?`<button class="btn" onclick="publishActivity(${id})">发布活动</button>`:''}<button class="btn ghost" onclick="goContentForActivity(${id})">去做宣发内容</button><a class="btn ghost" href="${shareUrl(`/web?club_id=${CLUB}&activity=${id}&v=${_cverId(a)}`)}" target="_blank" style="text-decoration:none">打开C端</a>${a.status==='published'?`<button class="btn secondary" onclick="shareActivity(${id})">分享活动</button><button class="btn ghost" onclick="republishActivity(${id})" title="把当前这一版重新发布一次：C 端拿到的永远是最新版，这一步同时刷新 C 端版本戳，已打开的顾客页面会出现「有新版」提示">重新发布 / 同步 C 端</button>`:''}${a.detailVersion?.canRegenerate?`<button class="btn secondary" onclick="openRegenerateModal(${id})">重新生成 / 换一版</button>`:''}<button class="btn ghost" onclick="editActivity(${id})">编辑基本信息</button><button class="btn ghost" onclick="deleteActivity(${id})">删除活动</button></div></div>${conflicts.length?`<div class="notice warn">发现真实冲突：${conflicts.map(esc).join('；')}</div>`:''}<div class="act-meta">${activitySourceLine(a)}${_syncNoticeHtml(a)}</div><div class="card section" id="sec-cover"><div class="panel-title"><div><h3>活动封面</h3></div></div><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="width:160px;height:90px;border-radius:12px;background:#edf3f1;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;color:#6b8a7b;font-size:12px;text-align:center;${a.cover?`background-image:url('/api/club/${CLUB}/activities/${a.id}/cover')`:''}">${a.cover?'':'未设封面<br><span style="font-size:11px;opacity:.75">可点右侧自动选</span>'}</div><div style="display:flex;flex-direction:column;gap:8px"><input id="coverFile" type="file" accept="image/*"><button class="btn secondary" onclick="uploadCover(${a.id})">上传 / 替换封面</button><button class="btn ghost" onclick="autoCover(${a.id})" title="从这份资料抽出的照片里挑一张做封面（优先沿用详情首图）">智能从素材选一张</button></div></div></div><div id="sec-detail"><div class="act-secbar"><span class="sub">活动详情 · 支持手动图文排版</span><button class="btn ghost sm" type="button" onclick="editManualDetail(${id})">${a.detail?.promoHtml?'编辑图文详情':'＋ 填写图文详情'}</button></div>${renderPromo(a.detail,a.activityMaster,{hideButton:true})}</div><div id="sec-ops"><div class="act-secbar"><span class="sub">行程与清单 · 可手动编辑</span><button class="btn ghost sm" type="button" onclick="editManualOps(${id})">编辑行程与清单</button></div>${renderInfoStack(a.activityMaster,{gear:a.gearRecommendations,manage:true,skip:infoStackSkip(a.detail,a.activityMaster)})}</div>${renderLeaderCard(a,id)}<div id="sec-rules">${pointsPolicyCard(a)}${refundPolicyCard(a)}${participantPolicyCard(a)}</div>${window.renderPackageSection?renderPackageSection(a,id):''}<div class="card section" id="sec-occ"><div class="panel-title"><h3>团期 / 价格 / 名额</h3><button class="btn secondary" onclick="quickAddOccurrence(${id})">＋ 添加团期</button></div>${(a.occurrences||[]).map(o=>{const oc=_occRange(o),lbl=String(o.label||'').trim();const multi=!!(oc&&oc.multi);const title=lbl||(oc?(multi?oc.st.md+' ～ '+oc.en.md:oc.st.md):'团期');const sub=lbl?(oc?oc.full+' · ':'')+(multi?'多日行程 · ':'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity:(oc?(multi?oc.st.wd+' '+oc.st.t+' 出发 · '+oc.en.wd+' '+oc.en.t+' 返程 · ':oc.st.wd+' '+oc.st.t+' · '):'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity;const tag=multi&&!/～|~/.test(lbl)?' <span class="tag">多日</span>':'';/* 团期行此前只有文字、没有任何操作入口：老板改不了时间/价格/名额（用户截图实证）。
+async function openActivity(id){try{LEADER_CTX='activity';if(LEADER_FORM){dropLeaderDraft();LEADER_FORM=null}_actOpenId=Number(id);syncActRail();let a=await api(`/api/club/${CLUB}/activities/${id}`);currentActivity=a;let conflicts=a.activityMaster?.blocking_conflicts||[];const _manualMode=ACT_MODE==='manual';const pane=$(_manualMode?'#manualActivityDetail':'#activityDetail');if(!pane)return;pane.innerHTML=`${detailNavHtml([['sec-cover','封面'],['sec-detail',_manualMode?'活动详情':'智能详情'],['sec-ops','行程与清单'],['sec-leaders','带队领队'],['sec-rules','报名与政策'],['sec-occ','团期价格']])}<div class="act-head"><div class="act-head__id"><h2>${esc(a.title)}</h2><div class="sub">${esc(a.event_date||'')} · ${esc(a.location||'')} · ${money(a.price)} · ${a.occurrences?.length||0} 个团期 · ${a.status==='draft'?'<span class="tag orange">草稿</span>':'<span class="tag">已发布</span>'}</div></div><div class="act-head__ops">${a.status==='draft'?`<button class="btn" onclick="publishActivity(${id})">发布活动</button>`:''}${_manualMode?'':'<button class="btn ghost" onclick="goContentForActivity('+id+')">去做宣发内容</button>'}<a class="btn ghost" href="${shareUrl(`/web?club_id=${CLUB}&activity=${id}&v=${_cverId(a)}`)}" target="_blank" style="text-decoration:none">打开C端</a>${a.status==='published'?`<button class="btn secondary" onclick="shareActivity(${id})">分享活动</button><button class="btn ghost" onclick="republishActivity(${id})" title="把当前这一版重新发布一次：C 端拿到的永远是最新版，这一步同时刷新 C 端版本戳，已打开的顾客页面会出现「有新版」提示">重新发布 / 同步 C 端</button>`:''}${(!_manualMode&&a.detailVersion?.canRegenerate)?`<button class="btn secondary" onclick="openRegenerateModal(${id})">重新生成 / 换一版</button>`:''}<button class="btn ghost" onclick="editActivity(${id})">编辑基本信息</button><button class="btn ghost" onclick="deleteActivity(${id})">删除活动</button></div></div>${conflicts.length?`<div class="notice warn">发现真实冲突：${conflicts.map(esc).join('；')}</div>`:''}<div class="act-meta">${_syncNoticeHtml(a)}</div><div class="card section" id="sec-cover"><div class="panel-title"><div><h3>活动封面</h3></div></div><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="width:160px;height:90px;border-radius:12px;background:#edf3f1;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;color:#6b8a7b;font-size:12px;text-align:center;${a.cover?`background-image:url('/api/club/${CLUB}/activities/${a.id}/cover')`:''}">${a.cover?'':'未设封面<br><span style="font-size:11px;opacity:.75">可点右侧自动选</span>'}</div><div style="display:flex;flex-direction:column;gap:8px"><input id="coverFile" type="file" accept="image/*"><button class="btn secondary" onclick="uploadCover(${a.id})">上传 / 替换封面</button>${_manualMode?'':'<button class="btn ghost" onclick="autoCover('+a.id+')" title="从这份资料抽出的照片里挑一张做封面（优先沿用详情首图）">智能从素材选一张</button>'}</div></div></div><div id="sec-detail"><div class="act-secbar"><span class="sub">${_manualMode?'活动详情 · 手动图文排版':'活动详情 · 支持手动图文排版'}</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" onclick="togglePromoEditor(${id})">✏️ 编辑图文详情</button></span></div>${renderPromo(a.detail,a.activityMaster,{hideButton:true})}</div><div id="sec-ops"><div class="act-secbar"><span class="sub">行程与清单 · 可手动编辑</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" onclick="toggleOpsEditor(${id})">编辑行程 / 费用 / 清单</button><button class="btn ghost sm" type="button" onclick="editGearList(${id})">🧰 编辑装备清单</button></span></div>${renderInfoStack(a.activityMaster,{gear:a.gearRecommendations,manage:true,skip:infoStackSkip(a.detail,a.activityMaster)})}</div>${renderLeaderCard(a,id)}<div id="sec-rules">${pointsPolicyCard(a)}${refundPolicyCard(a)}${participantPolicyCard(a)}</div>${window.renderPackageSection?renderPackageSection(a,id):''}<div class="card section" id="sec-occ"><div class="panel-title"><h3>团期 / 价格 / 名额</h3><button class="btn secondary" onclick="quickAddOccurrence(${id})">＋ 添加团期</button></div>${(a.occurrences||[]).map(o=>{const oc=_occRange(o),lbl=String(o.label||'').trim();const multi=!!(oc&&oc.multi);const title=lbl||(oc?(multi?oc.st.md+' ～ '+oc.en.md:oc.st.md):'团期');const sub=lbl?(oc?oc.full+' · ':'')+(multi?'多日行程 · ':'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity:(oc?(multi?oc.st.wd+' '+oc.st.t+' 出发 · '+oc.en.wd+' '+oc.en.t+' 返程 · ':oc.st.wd+' '+oc.st.t+' · '):'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity;const tag=multi&&!/～|~/.test(lbl)?' <span class="tag">多日</span>':'';/* 团期行此前只有文字、没有任何操作入口：老板改不了时间/价格/名额（用户截图实证）。
    现在每行都给出「改时间 / 价格」与「删除」；并把两种容易被当成 bug 的状态直接标出来：
    ¥0 不是出错而是「价格待定」（成本表来源的活动在俱乐部定价前会归零），
    已停止报名的团期也要一眼可见，否则老板会以为 C 端还能报。 */
@@ -491,12 +521,11 @@ function _cverId(a){return Number((a&&a.detailVersion&&a.detailVersion.currentId
 function _syncNoticeHtml(a){
   if(!a)return '';
   const ver=(a.detailVersion&&a.detailVersion.versionNo)||'—';
+  /* 常驻的「第 N 版 · C 端实时读库」提示行已按用户要求删除（2026-12-02）：
+     换版后需要人工同步的一次性警示保留，其余情况不再占版面。 */
   if(window.__clubSyncPending&&Number(window.__clubSyncPending.id)===Number(a.id)){
     return `<div class="notice warn act-meta__warn">已换成第 <b>${esc(String(ver))}</b> 版 · 已打开的顾客页面不会自动刷新`
       +`<button class="btn secondary act-meta__btn" type="button" onclick="republishActivity(${Number(a.id)})">同步到 C 端</button></div>`;
-  }
-  if(a.status==='published'){
-    return `<div class="act-meta__hint">第 ${esc(String(ver))} 版 · C 端实时读库，旧页面刷新即可见新版</div>`;
   }
   return '';
 }
@@ -603,12 +632,12 @@ $('#createForm').onsubmit=async e=>{
   }
   finally{b.disabled=false;b.textContent='智能直接生成详情'}
 };
-/* 手工新建活动：不走 AI、不消耗 Credits 的第二条创建路径。只落活动事实，生成一份最小可渲染的
+/* 手动新建活动表单：不走 AI、不消耗 Credits 的第二条创建路径。只落活动事实，生成一份最小可渲染的
    master+detail（facts 区块），让 C 端与俱乐部端立刻能编辑、能加团期、能发布；发布前可随时改。
    走 uxForm 而非新建一个 HTML 弹窗：少一套弹窗层、复用同一套校验/焦点/保持逻辑。 */
-async function createActivityManual(){
-  const d=await uxForm({title:'手工新建活动',
-    subtitle:'不调用智能、不消耗 Credits。先落活动事实，发布前可随时编辑；之后还能用智能重新生成文案。',
+async function manualCreate(){
+  const d=await uxForm({title:'手动新建活动',
+    subtitle:'不调用智能、不消耗 Credits。先落活动事实，发布前可随时编辑。',
     fields:[
       {name:'title',label:'活动名称',type:'text',required:true,full:true,placeholder:'例如：10月24日 蓥华山轻徒步'},
       {name:'eventDate',label:'出发时间',type:'datetime',required:true,defaultTime:'08:00',help:'用于生成首个团期；只填日期时按 08:00 出发。'},
@@ -623,33 +652,57 @@ async function createActivityManual(){
     const r=await api(`/api/club/${CLUB}/activities`,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({title:d.title,eventDate:d.eventDate,location:d.location,city:d.city,price:d.price,capacity:d.capacity,summary:d.summary})});
     toast('已创建草稿，可继续编辑后发布');
-    await loadDash();go('activities');await openActivity(r.activityId);await loadActivities();
+    await loadDash();
+    ACT_MODE='manual';showActMode();
+    await openActivity(r.activityId);
+    await loadManualActs();
   }catch(e){showAlert({title:'创建失败',message:e.message})}
 }
-/* 2026-12-01 普通版手动图文详情编辑器：contentEditable + execCommand，不引第三方库。
-   正文存 detail.promoHtml（与 AI 直出同通道，renderPromo 优先渲染 + sandbox iframe 兜底）。
+/* 兼容旧入口：dash / 其他调用点仍可用 createActivityManual，现在等价于进入手动发活动页面。 */
+function createActivityManual(){enterActMode('manual')}
+/* ===== 2026-12-02 详情区块内嵌编辑器（原位编辑，不再弹窗）=====
+   图文详情 / 行程清单 / 装备清单全部在详情页对应区块内原位展开，保存或取消后重绘详情。
+   图文正文仍存 detail.promoHtml（与 AI 直出同通道，renderPromo 优先渲染 + sandbox iframe 兜底）；
    插图走 biz-section/image 拿 /static/uploads 裸链，后端保存时补白名单并在 C 端转公开代理。 */
-async function editManualDetail(id){
-  let a={};try{a=await api(`/api/club/${CLUB}/activities/${id}`)||{}}catch(e){}
-  const init=String(a.detail?.promoHtml||'');
-  const TOOLS=[['bold','B','粗体'],['italic','I','斜体'],['underline','U','下划线'],['strikeThrough','S','删除线'],
-    ['justifyLeft','≡','左对齐'],['justifyCenter','≡','居中'],['justifyRight','≡','右对齐'],
-    ['insertUnorderedList','•','项目符号'],['insertOrderedList','1.','编号'],['removeFormat','清','清除格式']];
-  const toolHtml=TOOLS.map(([cmd,label,title])=>`<button type="button" class="rt-tool" data-cmd="${cmd}" title="${title}">${label}</button>`).join('');
-  const ov=uxDialog({title:'编辑图文详情',wide:true,
-    desc:'手动排版活动介绍。可加粗、分段、插图，或直接上传一张长图；保存后 C 端与小程序同步显示。',
-    body:`<div class="rt-editor">
-      <div class="rt-tools">${toolHtml}<span class="rt-sep"></span>
-        <label class="rt-tool rt-tool--file" title="插图 / 长图">插图<input type="file" accept="image/*" hidden></label>
-        <button type="button" class="rt-tool" data-cmd="link" title="插入链接">链接</button>
-        <select class="rt-size" title="字号"><option value="2">正文</option><option value="3">小标题</option><option value="4">大标题</option><option value="5">超大</option></select>
-      </div>
-      <div class="rt-canvas" contenteditable="true" role="textbox" aria-multiline="true">${init}</div>
-      <div class="rt-foot"><span class="sub">提示：图片会按原比例展示，长图请直接「插图」上传；保存前请确认正文无敏感信息。</span></div>
-    </div>`,
-    foot:'<button class="btn ghost" type="button" data-cancel>取消</button><button class="btn" type="button" data-save>保存到活动详情</button>'});
-  const canvas=ov.querySelector('.rt-canvas');
-  ov.querySelectorAll('[data-cmd]').forEach(b=>{
+function _gearGroupsOf(a){
+  /* 三组装备的当前值：优先后端 normalize 后随 gearRecommendations.groups 下发的口径，
+     老数据 / 无推荐时兜底把 master.checklist 全归「必带」。 */
+  const g=(a&&a.gearRecommendations&&a.gearRecommendations.groups)||null;
+  if(g)return {required:[...(g.required||[])],suggested:[...(g.suggested||[])],public:[...(g.public||[])]};
+  return {required:[...(((a&&a.activityMaster&&a.activityMaster.checklist)||[]))],suggested:[],public:[]};
+}
+function _flatChecklistGroups(grp){
+  const out=[];
+  ['required','suggested','public'].forEach(k=>(grp[k]||[]).forEach(t=>{const s=String(t||'').trim();if(s&&!out.includes(s))out.push(s)}));
+  return out;
+}
+/* 基本信息表单按行改清单时，把增删映射回三组：保留原分组位置，新增行默认归「必带」。 */
+function _mergeChecklistGroups(oldGrp,newLines){
+  const old=_flatChecklistGroups(oldGrp);
+  const removed=new Set(old.filter(t=>!newLines.includes(t)));
+  const added=newLines.filter(t=>!old.includes(t));
+  const g={required:[],suggested:[],public:[]};
+  ['required','suggested','public'].forEach(k=>(oldGrp[k]||[]).forEach(t=>{if(!removed.has(t)&&!g[k].includes(t))g[k].push(t)}));
+  added.forEach(t=>g.required.push(t));
+  return g;
+}
+const RT_TOOLS=[['bold','B','粗体'],['italic','I','斜体'],['underline','U','下划线'],['strikeThrough','S','删除线'],
+  ['justifyLeft','≡','左对齐'],['justifyCenter','≡','居中'],['justifyRight','≡','右对齐'],
+  ['insertUnorderedList','•','项目符号'],['insertOrderedList','1.','编号'],['removeFormat','清','清除格式']];
+function promoEditorHtml(init){
+  const toolHtml=RT_TOOLS.map(([cmd,label,title])=>`<button type="button" class="rt-tool" data-cmd="${cmd}" title="${title}">${label}</button>`).join('');
+  return `<div class="rt-editor" id="promoEditor">
+    <div class="rt-tools">${toolHtml}<span class="rt-sep"></span>
+      <label class="rt-tool rt-tool--file" title="插图 / 长图">插图<input type="file" accept="image/*" hidden></label>
+      <button type="button" class="rt-tool" data-cmd="link" title="插入链接">链接</button>
+      <select class="rt-size" title="字号"><option value="2">正文</option><option value="3">小标题</option><option value="4">大标题</option><option value="5">超大</option></select>
+    </div>
+    <div class="rt-canvas" contenteditable="true" role="textbox" aria-multiline="true">${init}</div>
+    <div class="rt-foot"><span class="sub">提示：图片会按原比例展示，长图请直接「插图」上传；保存后 C 端与小程序同步显示。</span></div>
+  </div>`;
+}
+function wireRtCanvas(canvas,root){
+  root.querySelectorAll('[data-cmd]').forEach(b=>{
     b.onclick=()=>{
       const cmd=b.dataset.cmd;canvas.focus();
       if(cmd==='link'){
@@ -666,8 +719,8 @@ async function editManualDetail(id){
       document.execCommand(cmd,false,null);
     };
   });
-  ov.querySelector('.rt-size').onchange=e=>{canvas.focus();document.execCommand('fontSize',false,e.target.value)};
-  const file=ov.querySelector('.rt-tool--file input');
+  root.querySelector('.rt-size').onchange=e=>{canvas.focus();document.execCommand('fontSize',false,e.target.value)};
+  const file=root.querySelector('.rt-tool--file input');
   file.onchange=async()=>{
     const picked=file.files&&file.files[0];if(!picked)return;
     const lbl=file.parentElement;lbl.textContent='上传中…';
@@ -681,35 +734,123 @@ async function editManualDetail(id){
     }catch(err){toast((err&&err.message)||'图片上传失败')}
     lbl.textContent='插图';file.value='';
   };
-  ov.querySelector('[data-cancel]').onclick=()=>ov.uxClose();
-  ov.querySelector('[data-save]').onclick=async()=>{
+}
+/* 图文详情：在 #sec-detail 内原位展开编辑器（非弹窗），保存 PATCH promoHtml 后重绘详情。 */
+async function togglePromoEditor(id){
+  const host=$('#sec-detail');if(!host||$('#promoEditor'))return;
+  let a=currentActivity&&Number(currentActivity.id)===Number(id)?currentActivity:null;
+  try{a=a||await api(`/api/club/${CLUB}/activities/${id}`)||{}}catch(e){}
+  const init=String((a&&a.detail&&a.detail.promoHtml)||'');
+  host.innerHTML=`<div class="act-secbar"><span class="sub">活动详情 · 正在编辑图文</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" id="promoEdCancel">取消</button><button class="btn sm" type="button" id="promoEdSave">保存图文详情</button></span></div>`+promoEditorHtml(init);
+  const canvas=host.querySelector('.rt-canvas');
+  wireRtCanvas(canvas,host);
+  const close=()=>{if(typeof currentActivity!=='undefined'&&currentActivity&&Number(currentActivity.id)===Number(id)){openActivity(id)}else host.innerHTML=''};
+  host.querySelector('#promoEdCancel').onclick=close;
+  host.querySelector('#promoEdSave').onclick=async()=>{
     const html=canvas.innerHTML.trim();
     try{
       await api(`/api/club/${CLUB}/activities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({promoHtml:html})});
-      ov.uxClose();toast('图文详情已保存');
-      if(typeof currentActivity!=='undefined'&&currentActivity&&currentActivity.id===id){await openActivity(id)}
+      toast('图文详情已保存');
+      if(typeof currentActivity!=='undefined'&&currentActivity&&Number(currentActivity.id)===Number(id)){await openActivity(id)}else host.innerHTML='';
     }catch(e){toast((e&&e.message)||'保存失败')}
   };
 }
-/* 2026-12-01 普通版手动行程与清单：逐行填写，写进 master 的 itinerary / fees / checklist。 */
-async function editManualOps(id){
-  let a={};try{a=await api(`/api/club/${CLUB}/activities/${id}`)||{}}catch(e){}
-  const m=a.activityMaster||{};
+/* 行程与清单：在 #sec-ops 内原位展开三个逐行 textarea（非弹窗）。
+   显式装备分组存在时，把清单行的增删映射回三组（_mergeChecklistGroups），避免覆盖丢分组。 */
+async function toggleOpsEditor(id){
+  const host=$('#sec-ops');if(!host||$('#opsEditor'))return;
+  let a=currentActivity&&Number(currentActivity.id)===Number(id)?currentActivity:null;
+  try{a=a||await api(`/api/club/${CLUB}/activities/${id}`)||{}}catch(e){}
+  const m=(a&&a.activityMaster)||{};
   const lines=v=>(Array.isArray(v)?v:[]).map(x=>typeof x==='string'?x:(x&&(x.text||x.title||x.label)||'')).filter(Boolean).join('\n');
-  const d=await uxForm({title:'编辑行程与清单',subtitle:'每行一项，留空表示清除该组。与 AI 生成共用同一套展示区。',wide:true,
-    fields:[
-      {name:'itinerary',label:'行程安排（每行一项）',type:'textarea',full:true,value:lines(m.itinerary),placeholder:'D1 成都集合，午后出发\nD2 徒步穿越，傍晚返回'},
-      {name:'fees',label:'费用说明（每行一项）',type:'textarea',full:true,value:lines(m.fees),placeholder:'活动费 ¥498/人\n含保险与领队服务'},
-      {name:'checklist',label:'出行清单（每行一项）',type:'textarea',full:true,value:lines(m.checklist),placeholder:'冲锋衣\n登山鞋'}
-    ],submitText:'保存行程与清单'});
-  if(!d)return;
-  const split=v=>String(v||'').split('\n').map(x=>x.trim()).filter(Boolean);
-  try{
-    await api(`/api/club/${CLUB}/activities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({itinerary:split(d.itinerary),fees:split(d.fees),checklist:split(d.checklist)})});
-    toast('行程与清单已保存');
-    if(typeof currentActivity!=='undefined'&&currentActivity&&currentActivity.id===id){await openActivity(id)}
-  }catch(e){showAlert({title:'保存失败',message:e.message})}
+  host.innerHTML=`<div class="act-secbar"><span class="sub">行程与清单 · 正在编辑</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" id="opsEdCancel">取消</button><button class="btn sm" type="button" id="opsEdSave">保存行程与清单</button></span></div>
+  <div class="ops-editor card" id="opsEditor">
+    <div class="field"><label>行程安排（每行一项）</label><textarea id="opsEdItinerary" placeholder="D1 成都集合，午后出发&#10;D2 徒步穿越，傍晚返回">${esc(lines(m.itinerary))}</textarea></div>
+    <div class="field"><label>费用说明（每行一项）</label><textarea id="opsEdFees" placeholder="活动费 ¥498/人&#10;含保险与领队服务">${esc(lines(m.fees))}</textarea></div>
+    <div class="field"><label>出行清单（每行一项 · 分组调整请用「编辑装备清单」）</label><textarea id="opsEdChecklist" placeholder="冲锋衣&#10;登山鞋">${esc(lines(m.checklist))}</textarea></div>
+  </div>`;
+  const close=()=>{if(typeof currentActivity!=='undefined'&&currentActivity&&Number(currentActivity.id)===Number(id)){openActivity(id)}else host.innerHTML=''};
+  host.querySelector('#opsEdCancel').onclick=close;
+  host.querySelector('#opsEdSave').onclick=async()=>{
+    const split=v=>String(v||'').split('\n').map(x=>x.trim()).filter(Boolean);
+    try{
+      const body={itinerary:split($('#opsEdItinerary').value),fees:split($('#opsEdFees').value),checklist:split($('#opsEdChecklist').value)};
+      if(a&&a.gearRecommendations&&a.gearRecommendations.groups){
+        body.checklistGroups=_mergeChecklistGroups(_gearGroupsOf(a),body.checklist);
+      }
+      await api(`/api/club/${CLUB}/activities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      toast('行程与清单已保存');
+      if(typeof currentActivity!=='undefined'&&currentActivity&&Number(currentActivity.id)===Number(id)){await openActivity(id)}else host.innerHTML='';
+    }catch(e){showAlert({title:'保存失败',message:e.message})}
+  };
+}
+/* 装备清单编辑器：三组 chips（× 删除）+ 回车/按钮添加。AI 抓取的条目可删可补，
+   保存 PATCH checklistGroups（后端拍平回写 checklist 并派生 gearRecommendations.groups）。 */
+async function editGearList(id){
+  let a=currentActivity&&Number(currentActivity.id)===Number(id)?currentActivity:null;
+  try{a=a||await api(`/api/club/${CLUB}/activities/${id}`)}catch(e){showAlert({title:'读取活动失败',message:e.message});return}
+  if(!a)return;
+  const grp=_gearGroupsOf(a);
+  const META={required:'必带装备',suggested:'建议装备（自愿携带）',public:'公共装备（俱乐部统一提供）'};
+  const grpHtml=()=>['required','suggested','public'].map(k=>`
+    <div class="gear-ed__grp" data-grp="${k}">
+      <div class="gear-ed__head"><b>${META[k]}</b><span class="sub">${grp[k].length} 项</span></div>
+      <div class="gear-ed__chips">${grp[k].map((t,i)=>`<span class="gear-ed__chip">${esc(t)}<button type="button" class="gear-ed__x" data-k="${k}" data-i="${i}" title="删除这条">×</button></span>`).join('')||'<span class="sub">暂无条目</span>'}</div>
+      <div class="gear-ed__add"><input type="text" placeholder="输入装备名称，回车添加"><button type="button" class="btn ghost sm">＋ 添加</button></div>
+    </div>`).join('');
+  const ov=uxDialog({title:'编辑装备清单',wide:true,
+    desc:'AI 抓取的条目可以删除，也可以手动补充。保存后 C 端出行装备与商城匹配同步更新。',
+    body:`<div class="gear-ed">${grpHtml()}</div>`,
+    foot:'<button class="btn ghost" type="button" data-cancel>取消</button><button class="btn" type="button" data-save>保存装备清单</button>'});
+  const redraw=()=>{const wrap=ov.querySelector('.gear-ed');if(wrap)wrap.innerHTML=grpHtml()};
+  ov.addEventListener('click',e=>{
+    const x=e.target.closest('.gear-ed__x');
+    if(x){const k=x.dataset.k;grp[k].splice(Number(x.dataset.i),1);redraw();return}
+    const addBtn=e.target.closest('.gear-ed__add button');
+    if(addBtn){
+      const el=addBtn.closest('.gear-ed__grp'),k=el.dataset.grp,inp=el.querySelector('input');
+      const t=String(inp.value||'').trim();
+      if(!t)return;
+      if(grp[k].includes(t)){toast('这条已经在清单里了');inp.value='';return}
+      grp[k].push(t);inp.value='';redraw();
+    }
+  });
+  ov.querySelectorAll('.gear-ed__add input').forEach(inp=>{
+    inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();inp.parentElement.querySelector('button').click()}};
+  });
+  ov.querySelector('[data-cancel]').onclick=()=>ov.uxClose();
+  ov.querySelector('[data-save]').onclick=async()=>{
+    try{
+      await api(`/api/club/${CLUB}/activities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({checklistGroups:grp})});
+      ov.uxClose();toast('装备清单已保存');
+      if(typeof currentActivity!=='undefined'&&currentActivity&&Number(currentActivity.id)===Number(id)){await openActivity(id)}
+    }catch(e){toast((e&&e.message)||'保存失败')}
+  };
+}
+/* 双 pane 重复 id 修正（2026-12-02）：手动/智能两个详情 pane 同时在 DOM，getElementById
+   会命中 display:none 的智能 pane；跳转与 scrollspy 必须选「当前可见」的那个。
+   club.js 在 shared.js 之后加载，顶层 function 声明即覆盖同名旧实现。 */
+function _dnavEl(id){
+  const list=document.querySelectorAll('[id="'+id+'"]');
+  for(const el of list){if(el.offsetParent!==null)return el}
+  return list[0]||null;
+}
+function jumpTo(id){const el=_dnavEl(id);if(!el)return;el.scrollIntoView({behavior:'smooth',block:'start'});
+  document.querySelectorAll('.detail-nav__item').forEach(b=>b.classList.toggle('active',b.dataset.dnav===id));}
+function initDetailNav(){
+  const nav=document.querySelector('.detail-nav');if(!nav)return;
+  const btns=[...nav.querySelectorAll('.detail-nav__item')];if(!btns.length)return;
+  if(window.__dnavObs)window.__dnavObs.disconnect();
+  const setActive=id=>{btns.forEach(b=>{const on=b.dataset.dnav===id;b.classList.toggle('active',on);
+    if(on&&nav.scrollWidth>nav.clientWidth){const x=b.offsetLeft-(nav.clientWidth-b.offsetWidth)/2;nav.scrollTo({left:Math.max(0,x),behavior:'smooth'});}});};
+  setActive(btns[0].dataset.dnav);
+  const secs=btns.map(b=>_dnavEl(b.dataset.dnav)).filter(Boolean);
+  const obs=new IntersectionObserver(es=>{
+    const vis=es.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top)[0];
+    if(vis)setActive(vis.target.id);
+  },{rootMargin:'-12% 0px -68% 0px'});
+  secs.forEach(s=>obs.observe(s));
+  window.__dnavObs=obs;
 }
 /* 分享活动：给老板一条能直接发出去的链接 + 一张二维码。顾客扫码/点开就走 C 端活动详情。
    二维码用本地 QR 库（/static/ux/qr-local.js 的 ClubOSQR.draw 画到 canvas），不依赖外部网络。 */
@@ -2403,15 +2544,21 @@ async function editActivity(id){
       {name:'price',label:'活动价格（元）',type:'number',min:0,step:.01,value:a.price||0},
       {name:'capacity',label:'总名额（人）',type:'number',min:0,step:1,value:a.capacity||0},
       {name:'checklist',label:'出行清单（每行一项）',type:'textarea',full:true,
-       value:(a.activityMaster?.checklist||[]).join('\n'),
+       value:_flatChecklistGroups(_gearGroupsOf(a)).join('\n'),
        placeholder:'冲锋衣\n登山杖\n头灯\n身份证件',
        help:'智能已按活动地点 / 天数 / 难度给出初稿；这里可增删改。保存后 C 端出行清单同步更新，商城可配的装备自动挂到对应条目上。'}
     ],submitText:'保存并更新活动'});
   if(!d)return;
   const checklistLines=String(d.checklist||'').split('\n').map(x=>x.trim()).filter(Boolean);
   await uxFlow('editActivity',async()=>{
+    const _patchBody={title:d.title,eventDate:d.eventDate,location:d.location,city:d.city,price:d.price,capacity:d.capacity,checklist:checklistLines};
+    /* 显式装备分组存在时（含手动模式下发的 groups），把清单行的增删映射回三组，
+       否则 checklistGroups 优先渲染会让这里的行级修改看起来「没生效」。 */
+    if(a.gearRecommendations&&a.gearRecommendations.groups){
+      _patchBody.checklistGroups=_mergeChecklistGroups(_gearGroupsOf(a),checklistLines);
+    }
     await api(`/api/club/${CLUB}/activities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({title:d.title,eventDate:d.eventDate,location:d.location,city:d.city,price:d.price,capacity:d.capacity,checklist:checklistLines})});
+      body:JSON.stringify(_patchBody)});
     const beforeList=(a.activityMaster?.checklist||[]).join('|');
     const changed=[];
     if(String(d.title||'').trim()!==before.title.trim())changed.push('名称');
@@ -2440,7 +2587,7 @@ async function deleteActivity(id){
     try{await api(`/api/club/${CLUB}/activities/${id}`,{method:'DELETE'})}
     catch(e){showAlert({title:'暂时不能删除',message:e.message});return}   // 409：还有未取消的报名，透出后端原因
     toast('活动已删除');
-    if(Number(_actOpenId)===Number(id)){_actOpenId=null;const pane=$('#activityDetail');if(pane)pane.innerHTML='<div class="empty">左侧选择一个活动查看详情</div>'}
+    if(Number(_actOpenId)===Number(id)){_actOpenId=null;['#activityDetail','#manualActivityDetail'].forEach(sel=>{const pane=$(sel);if(pane)pane.innerHTML='<div class="empty">左侧选择一个活动查看详情</div>'})}
     await loadActivities();
   });
 }
@@ -2483,11 +2630,11 @@ function renderLeaderCard(a,id){
     const recs=(o.recommendations||[]).filter(r=>!r.alreadyAssigned).map(r=>
       `<button type="button" class="leader-rec" onclick="assignLeader(${o.occurrenceId},${r.leaderId},${id})">`
       +`${leaderAvatar(r.name,avOf(r.leaderId))}<b>${esc(r.name)}</b><i>${esc(r.reason)}</i><span>指派</span></button>`).join('');
-    return `<div class="leader-occ"><div class="leader-occ__head"><b>${esc(o.label||'')}</b><span>${esc(o.startAt||'')}</span>`
-      +`<button type="button" class="act-op" onclick="openLeaderPick(${o.occurrenceId},${id})">指派领队</button></div>`
-      +`<div class="leader-chips">${chips}</div>`
+    return `<div class="leader-occ leader-occ--mod"><div class="leader-occ__label"><b>${esc(o.label||'')}</b><span>${esc(o.startAt||'')}</span></div>`
+      +`<div class="leader-occ__main"><div class="leader-chips">${chips}</div>`
       +(recs?`<div class="leader-recs"><span class="leader-recs__t">系统推荐</span>${recs}</div>`:leaderRecNote(roster.filter(r=>r.status==='active').length))
-      +`</div>`;
+      +`</div>`
+      +`<div class="leader-occ__end"><button type="button" class="act-op" onclick="openLeaderPick(${o.occurrenceId},${id})">指派领队</button></div></div>`;
   }).join('')||'<div class="empty">先在「团期 / 价格 / 名额」里添加团期，再安排带队领队</div>';
   const rosterRows=roster.map(r=>`<div class="list-row leader-row"><div class="list-row__main">`
       +`<div class="list-row__title">${leaderAvatar(r.name,r.avatar_url,'sm')}${esc(r.name)} <span class="tag ${r.status==='active'?'':'orange'}">${r.status==='active'?'在岗':'已停用'}</span></div>`
@@ -4561,7 +4708,7 @@ openActivity=async function(id){
    才看得到 ReferenceError。这里统一显式挂 window，并由 tests/club_static_guard.py
    静态巡检：凡被 inline 引用的函数都必须能找到 window.xxx=。 */
 Object.assign(window,{
-  setOrderRange,inviteTab,infoSetKind,infoSetStatus,mpStaffTab,createActivityManual,editManualDetail,editManualOps,clubAiGate,
+  setOrderRange,inviteTab,infoSetKind,infoSetStatus,mpStaffTab,createActivityManual,manualCreate,enterActMode,resetActMode,togglePromoEditor,toggleOpsEditor,editGearList,clubAiGate,
   applyOrderRange,lpToggleForm,addBizItem,addHomeItem,loadCredits,loadPayAccount,
   loadClubAttention,addActCat,recalcMembership,loadPointsPolicy,bulkEditPoints,
   loadInfoCenter,infoSearchInput,
