@@ -2518,6 +2518,10 @@ function currentBookingOccurrences(a){
   const p=pkgs.find(x=>Number(x.id)===Number(currentPkg))||pkgs[0];
   return (p&&p.occurrences)||[];
 }
+/* 2026-12-01：套餐说明（note）改为直接印在各自卡片的价格下方。
+   过去只在卡片外面挂一行「当前套餐说明」，而且用 `||p.isDefault` 取备注 ——
+   默认套餐永远抢先返回，切到 B 套餐仍显示 A 的说明；卡片本身又空着一截。
+   现在每个卡片各带各的说明，既解决「备注没显示」，也把价格下方的空白利用起来。 */
 function pkgAreaHtml(a){
   a=a||currentAct;
   const pkgs=(a.packages||[]).filter(p=>(p.occurrences||[]).length);
@@ -2525,8 +2529,10 @@ function pkgAreaHtml(a){
   return `<div class="w-pkgs" role="radiogroup" aria-label="选择活动套餐">${pkgs.map(p=>{
     const on=Number(currentPkg)===Number(p.id)||(!currentPkg&&p.isDefault);
     const price=Math.min(...(p.occurrences||[]).map(o=>Number(o.price||0)).filter(v=>v>0));
-    return `<button type="button" class="w-pkg${on?' active':''}" data-pkg="${p.id}" role="radio" aria-checked="${on?'true':'false'}" onclick="selectPackage(${p.id},this)"><b>${esc(p.name||'套餐')}</b><span>${isFinite(price)&&price>0?'¥'+price.toLocaleString('zh-CN')+' 起':'价格待定'}</span></button>`;
-  }).join('')}</div>${pkgs.some(p=>p.note)?`<div class="w-pkgs__note">${esc((pkgs.find(p=>Number(p.id)===Number(currentPkg)||p.isDefault)||{}).note||'')}</div>`:''}`;
+    const note=String(p.note||'').trim();
+    const noteHtml=note?'<em class="w-pkg__note">'+esc(note)+'</em>':'';
+    return `<button type="button" class="w-pkg${on?' active':''}" data-pkg="${p.id}" role="radio" aria-checked="${on?'true':'false'}" onclick="selectPackage(${p.id},this)"><b>${esc(p.name||'套餐')}</b><span>${isFinite(price)&&price>0?'¥'+price.toLocaleString('zh-CN')+' 起':'价格待定'}</span>${noteHtml}</button>`;
+  }).join('')}</div>`;
 }
 function occListHtml(a){
   const list=currentBookingOccurrences(a);
