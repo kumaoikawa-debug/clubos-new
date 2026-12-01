@@ -463,7 +463,19 @@ def club_activities(club_id:int):
             FROM activities WHERE club_id=? ORDER BY id DESC''',(club_id,)))
     # 手动发活动页（2026-12-02）要按 createdVia='manual' 过滤；列表原本不带 activityMaster，
     # 这里只提取这一个轻量标记，不放大 payload。
+    # 活动中心表格版（2026-12-01）：再带 categoryIds（分类侧栏导航 + 行内分类列要用），
+    # 一条 join 查询批量取回，不逐行打点。
+    if _rows:
+        _id_list=[_a['id'] for _a in _rows]
+        _cat_map={_a['id']:[] for _a in _rows}
+        with conn() as c:
+            for _l in rows(c.execute(
+                f'SELECT activity_id,category_id FROM activity_category_links WHERE activity_id IN ({",".join("?"*len(_id_list))}) ORDER BY category_id',_id_list)):
+                if _l['activity_id'] in _cat_map: _cat_map[_l['activity_id']].append(_l['category_id'])
+    else:
+        _cat_map={}
     for _a in _rows:
+        _a['categoryIds']=_cat_map.get(_a['id'],[])
         try: _a['createdVia']=(jload(_a.pop('activity_master_json'),{}) or {}).get('createdVia')
         except Exception: _a.pop('activity_master_json',None); _a['createdVia']=None
     return _rows
@@ -1692,6 +1704,16 @@ def publish_activity(club_id:int,activity_id:int):
         master=jload(a['activity_master_json'],{})
         if master.get('blocking_conflicts'): raise HTTPException(409,'存在必须解决的事实冲突，暂不能发布')
         c.execute('UPDATE activities SET status="published",updated_at=CURRENT_TIMESTAMP WHERE id=? AND club_id=?',(activity_id,club_id))
+    return {'ok':True}
+
+@app.post('/api/club/{club_id}/activities/{activity_id}/unpublish')
+def unpublish_activity(club_id:int,activity_id:int):
+    """活动中心表格版（2026-12-01）：一键下架 = 置回草稿，C 端列表即刻不再显示
+    （public_activities 只取 status='published'）。报名记录不动，重新上架即可恢复。"""
+    club_or_404(club_id)
+    with conn() as c:
+        cur=c.execute('UPDATE activities SET status="draft",updated_at=CURRENT_TIMESTAMP WHERE id=? AND club_id=?',(activity_id,club_id))
+        if not cur.rowcount: raise HTTPException(404,'活动不存在')
     return {'ok':True}
 
 @app.post('/api/club/{club_id}/activities/{activity_id}/republish')
