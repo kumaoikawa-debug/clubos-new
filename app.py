@@ -1993,6 +1993,17 @@ def auto_activity_cover(club_id:int,activity_id:int):
     return {'cover':url,'ref':m.get('ref'),'desc':str(m.get('desc') or '')[:100]}
 
 
+@app.post('/api/club/{club_id}/activities/{activity_id}/cover/remove')
+def remove_activity_cover(club_id:int,activity_id:int):
+    """删除封面（2026-12-01 用户反馈）：后台封面卡一直只有上传/裁剪、没有撤掉封面的入口。
+    置空 cover 后 C 端立即回默认无封面样式（cover_url 随之为 None）；可随时重新上传恢复。"""
+    club_or_404(club_id)
+    with conn() as c:
+        cur=c.execute('UPDATE activities SET cover=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND club_id=?',(activity_id,club_id))
+        if not cur.rowcount: raise HTTPException(404,'活动不存在')
+    return {'ok':True}
+
+
 @app.get('/api/club/{club_id}/activities/{activity_id}/cover')
 def club_activity_cover(club_id:int, activity_id:int):
     # Club-scoped, ownership-enforced; works for drafts and published alike.
