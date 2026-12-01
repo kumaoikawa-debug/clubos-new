@@ -319,7 +319,7 @@ async function loadActivities(){
   try{
   const s=$('#activitySearch'); if(s&&!s.__wired){s.__wired=true;s.oninput=()=>renderActivityList()}
   const soW=$('#activitySortWrap'); /* #830 排序改直接点选（占位容器在 index.html，这里填充） */
-  if(soW&&!soW.__wired){soW.__wired=true;soW.innerHTML=uxChoiceHtml({id:'activitySort',name:'activitySort',value:'date-asc',options:[{value:'date-asc',label:'团期最近优先'},{value:'date-desc',label:'团期最远优先'},{value:'new',label:'最近创建优先'},{value:'title',label:'按名称'},{value:'status',label:'已发布优先'}],row:true});}
+  if(soW&&!soW.__wired){soW.__wired=true;soW.innerHTML=uxChoiceHtml({id:'activitySort',name:'activitySort',value:'date-asc',options:[{value:'date-asc',label:'团期最近优先'},{value:'date-desc',label:'团期最远优先'},{value:'new',label:'最近创建优先'},{value:'title',label:'按名称'},{value:'status',label:'已发布优先'}]});}
   const so=$('#activitySort'); if(so&&!so.__wired){so.__wired=true;so.onchange=()=>renderActivityList()}
   const cf=$('#activityCity'); if(cf&&!cf.__wired){cf.__wired=true;cf.onchange=()=>renderActivityList()}
   _acts=await api(`/api/club/${CLUB}/activities`);
@@ -327,12 +327,17 @@ async function loadActivities(){
   }catch(e){loaderError('#activityRows',e,'活动列表加载失败')}
 }
 function actDateKey(a){const m=String(a.event_date||'').match(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})/);if(!m)return '';return m[1]+'-'+String(m[2]).padStart(2,'0')+'-'+String(m[3]).padStart(2,'0')}
-/* 手动模式 rail：只列 createdVia='manual' 的活动（create_activity_manual 落库时打的标记）。 */
+/* 手动模式 rail：只列 createdVia='manual' 的活动（create_activity_manual 落库时打的标记）。
+   2026-12-01：补齐城市筛选 + 排序，控件与智能模式同构（用户反馈手动列表也要筛选）。 */
 async function loadManualActs(){
   skel('#manualActivityRows',6);
   try{
     const s=$('#manualActivitySearch');
     if(s&&!s.__wired){s.__wired=true;s.oninput=()=>renderActivityList()}
+    const soW=$('#manualActivitySortWrap');
+    if(soW&&!soW.__wired){soW.__wired=true;soW.innerHTML=uxChoiceHtml({id:'manualActivitySort',name:'manualActivitySort',value:'date-asc',options:[{value:'date-asc',label:'团期最近优先'},{value:'date-desc',label:'团期最远优先'},{value:'new',label:'最近创建优先'},{value:'title',label:'按名称'},{value:'status',label:'已发布优先'}]});}
+    const so=$('#manualActivitySort'); if(so&&!so.__wired){so.__wired=true;so.onchange=()=>renderActivityList()}
+    const cf=$('#manualActivityCity'); if(cf&&!cf.__wired){cf.__wired=true;cf.onchange=()=>renderActivityList()}
     _acts=await api(`/api/club/${CLUB}/activities`);
     renderActivityList();
   }catch(e){loaderError('#manualActivityRows',e,'活动列表加载失败')}
@@ -361,29 +366,25 @@ function activityMini(a,k){
 function renderActivityList(){
   const manual=ACT_MODE==='manual';
   const box=$(manual?'#manualActivityRows':'#activityRows'); if(!box)return;
+  /* 双入口隔离（2026-12-01 用户反馈）：智能列表只列非手动活动，手动列表只列手动活动。 */
+  const pool=_acts.filter(a=>manual?_isManualAct(a):!_isManualAct(a));
+  const total=pool.length;
   const q=($(manual?'#manualActivitySearch':'#activitySearch')?.value||'').trim().toLowerCase();
-  let rows=_acts.filter(a=>manual?_isManualAct(a):true).map(a=>({a,k:actDateKey(a)}));
-  if(manual){
-    if(q)rows=rows.filter(({a})=>[a.title,a.location,a.event_date,String(a.price)].filter(Boolean).join(' ').toLowerCase().includes(q));
-    rows.sort(actSorter('date-asc'));
-    const cnt=$('#manualActRailCount'); if(cnt)cnt.textContent=(q?`${rows.length} / ${_acts.filter(_isManualAct).length}`:`${rows.length}`)+' 场活动';
-  }else{
-    const sort=$('#activitySort')?.value||'date-asc';
-    /* 城市筛选（2026-10-23）：把活动按城市归组填充下拉（保留当前选择），再过滤。 */
-    const cf=$('#activityCity'); const curCity=cf?cf.value:'all';
-    const cityCounts={};
-    _acts.forEach(a=>{const c=actCityTag(a);if(c)cityCounts[c]=(cityCounts[c]||0)+1});
-    const cities=Object.keys(cityCounts).sort((a,b)=>(cityCounts[b]||0)-(cityCounts[a]||0));
-    if(cf){let opts='<option value="all">全部城市</option>';for(const c of cities)opts+=`<option value="${esc(c)}">${esc(c)}（${cityCounts[c]}）</option>`;cf.innerHTML=opts;if(curCity)cf.value=curCity;}
-    const cityF=(cf&&cf.value&&cf.value!=='all')?cf.value:'all';
-    rows=rows.filter(({a})=>{
-      if(cityF!=='all'&&actCityTag(a)!==cityF)return false;
-      if(!q)return true;
-      return [a.title,a.location,a.event_date,a.status,String(a.price)].filter(Boolean).join(' ').toLowerCase().includes(q);
-    });
-    rows.sort(actSorter(sort));
-    const cnt=$('#actRailCount'); if(cnt)cnt.textContent=(q||cityF!=='all'?`${rows.length} / ${_acts.length}`:`${rows.length}`)+' 场活动';
-  }
+  const sort=($(manual?'#manualActivitySort':'#activitySort')?.value)||'date-asc';
+  /* 城市筛选：按当前池子归组填充下拉（保留当前选择），再过滤。 */
+  const cf=$(manual?'#manualActivityCity':'#activityCity'); const curCity=cf?cf.value:'all';
+  const cityCounts={};
+  pool.forEach(a=>{const c=actCityTag(a);if(c)cityCounts[c]=(cityCounts[c]||0)+1});
+  const cities=Object.keys(cityCounts).sort((a,b)=>(cityCounts[b]||0)-(cityCounts[a]||0));
+  if(cf){let opts='<option value="all">全部城市</option>';for(const c of cities)opts+=`<option value="${esc(c)}">${esc(c)}（${cityCounts[c]}）</option>`;cf.innerHTML=opts;if(curCity)cf.value=curCity;}
+  const cityF=(cf&&cf.value&&cf.value!=='all')?cf.value:'all';
+  let rows=pool.map(a=>({a,k:actDateKey(a)})).filter(({a})=>{
+    if(cityF!=='all'&&actCityTag(a)!==cityF)return false;
+    if(!q)return true;
+    return [a.title,a.location,a.event_date,a.status,String(a.price)].filter(Boolean).join(' ').toLowerCase().includes(q);
+  });
+  rows.sort(actSorter(sort));
+  const cnt=$(manual?'#manualActRailCount':'#actRailCount'); if(cnt)cnt.textContent=((q||cityF!=='all')?`${rows.length} / ${total}`:`${rows.length}`)+' 场活动';
   box.innerHTML=rows.map(({a,k})=>activityMini(a,k)).join('')
     ||`<div class="reg-none">${q?'没有匹配的活动，换个关键词或清空搜索。':(manual?'还没有手动创建的活动，点右上角「＋ 手动新建」。':'还没有活动，点右上角「＋ 智能发活动」。')}</div>`;
   syncActRail();
@@ -399,7 +400,7 @@ function _occRange(o){
   const multi=!!(en&&en.md!==st.md);
   return {st,en,multi,full:en?`${st.md}（${st.wd}）${st.t} ～ ${en.md}（${en.wd}）${en.t}`:`${st.md}（${st.wd}）${st.t}`};
 }
-async function openActivity(id){try{LEADER_CTX='activity';if(LEADER_FORM){dropLeaderDraft();LEADER_FORM=null}_actOpenId=Number(id);syncActRail();let a=await api(`/api/club/${CLUB}/activities/${id}`);currentActivity=a;let conflicts=a.activityMaster?.blocking_conflicts||[];const _manualMode=ACT_MODE==='manual';const _opsHtml=_manualMode?'':`<div id="sec-ops"><div class="act-secbar"><span class="sub">行程与清单 · 可手动编辑</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" onclick="toggleOpsEditor(${id})">编辑行程 / 费用 / 清单</button><button class="btn ghost sm" type="button" onclick="editGearList(${id})">🧰 编辑装备清单</button></span></div>${renderInfoStack(a.activityMaster,{gear:a.gearRecommendations,manage:true,skip:infoStackSkip(a.detail,a.activityMaster)})}</div>`;const _navHtml=detailNavHtml([['sec-cover','封面'],['sec-detail',_manualMode?'活动详情':'智能详情']].concat(_manualMode?[]:[['sec-ops','行程与清单']]).concat([['sec-leaders','带队领队'],['sec-rules','报名与政策'],['sec-occ','团期价格']]));const pane=$(_manualMode?'#manualActivityDetail':'#activityDetail');if(!pane)return;pane.innerHTML=`${_navHtml}<div class="act-head"><div class="act-head__id"><h2>${esc(a.title)}</h2><div class="sub">${esc(a.event_date||'')} · ${esc(a.location||'')} · ${money(a.price)} · ${a.occurrences?.length||0} 个团期 · ${a.status==='draft'?'<span class="tag orange">草稿</span>':'<span class="tag">已发布</span>'}</div></div><div class="act-head__ops">${a.status==='draft'?`<button class="btn" onclick="publishActivity(${id})">发布活动</button>`:''}${_manualMode?'':'<button class="btn ghost" onclick="goContentForActivity('+id+')">去做宣发内容</button>'}<a class="btn ghost" href="${shareUrl(`/web?club_id=${CLUB}&activity=${id}&v=${_cverId(a)}`)}" target="_blank" style="text-decoration:none">打开C端</a>${a.status==='published'?`<button class="btn secondary" onclick="shareActivity(${id})">分享活动</button><button class="btn ghost" onclick="republishActivity(${id})" title="把当前这一版重新发布一次：C 端拿到的永远是最新版，这一步同时刷新 C 端版本戳，已打开的顾客页面会出现「有新版」提示">重新发布 / 同步 C 端</button>`:''}${(!_manualMode&&a.detailVersion?.canRegenerate)?`<button class="btn secondary" onclick="openRegenerateModal(${id})">重新生成 / 换一版</button>`:''}<button class="btn ghost" onclick="editActivity(${id})">编辑基本信息</button><button class="btn ghost" onclick="deleteActivity(${id})">删除活动</button></div></div>${conflicts.length?`<div class="notice warn">发现真实冲突：${conflicts.map(esc).join('；')}</div>`:''}<div class="act-meta">${_syncNoticeHtml(a)}</div><div class="card section" id="sec-cover"><div class="panel-title"><div><h3>活动封面</h3><div class="sub" style="margin-top:4px">把图片拖进卡片或点「选择图片」；上传时自动裁到封面最佳视觉（16:9），也可手动裁剪。</div></div></div><div class="act-cover" id="actCoverDrop"><div class="act-cover__thumb${a.cover?' has':''}" style="${a.cover?`background-image:url('/api/club/${CLUB}/activities/${a.id}/cover')`:''}">${a.cover?'':'<span>未设封面</span>'}</div><div class="act-cover__ops"><input id="coverFile" type="file" accept="image/*" style="display:none" onchange="coverPicked()"><button class="btn secondary" type="button" onclick="document.getElementById('coverFile').click()">选择图片</button><button class="btn ghost" type="button" onclick="uploadCover(${a.id},true)">✂️ 手动裁剪</button>${_manualMode?'':'<button class="btn ghost" type="button" onclick="autoCover('+a.id+')" title="从这份资料抽出的照片里挑一张做封面（优先沿用详情首图）">智能从素材选一张</button>'}<div class="sub" id="coverPickName" style="margin-top:2px">拖入图片后自动裁剪上传</div></div></div></div><div id="sec-detail"><div class="act-secbar"><span class="sub">${_manualMode?'活动详情 · 手动图文排版':'活动详情 · 支持手动图文排版'}</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" onclick="togglePromoEditor(${id})">✏️ 编辑图文详情</button></span></div>${renderPromo(a.detail,a.activityMaster,{hideButton:true})}</div>${_opsHtml}${renderLeaderCard(a,id)}<div id="sec-rules">${pointsPolicyCard(a)}${refundPolicyCard(a)}${participantPolicyCard(a)}</div>${window.renderPackageSection?renderPackageSection(a,id):''}<div class="card section" id="sec-occ"><div class="panel-title"><h3>团期 / 价格 / 名额</h3><button class="btn secondary" onclick="quickAddOccurrence(${id})">＋ 添加团期</button></div>${(a.occurrences||[]).map(o=>{const oc=_occRange(o),lbl=String(o.label||'').trim();const multi=!!(oc&&oc.multi);const title=lbl||(oc?(multi?oc.st.md+' ～ '+oc.en.md:oc.st.md):'团期');const sub=lbl?(oc?oc.full+' · ':'')+(multi?'多日行程 · ':'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity:(oc?(multi?oc.st.wd+' '+oc.st.t+' 出发 · '+oc.en.wd+' '+oc.en.t+' 返程 · ':oc.st.wd+' '+oc.st.t+' · '):'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity;const tag=multi&&!/～|~/.test(lbl)?' <span class="tag">多日</span>':'';/* 团期行此前只有文字、没有任何操作入口：老板改不了时间/价格/名额（用户截图实证）。
+async function openActivity(id){try{LEADER_CTX='activity';if(LEADER_FORM){dropLeaderDraft();LEADER_FORM=null}_actOpenId=Number(id);syncActRail();let a=await api(`/api/club/${CLUB}/activities/${id}`);currentActivity=a;let conflicts=a.activityMaster?.blocking_conflicts||[];const _manualMode=ACT_MODE==='manual';const _opsHtml=_manualMode?'':`<div id="sec-ops"><div class="act-secbar"><span class="sub">行程与清单 · 可手动编辑</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" onclick="toggleOpsEditor(${id})">编辑行程 / 费用 / 清单</button><button class="btn ghost sm" type="button" onclick="editGearList(${id})">🧰 编辑装备清单</button></span></div>${renderInfoStack(a.activityMaster,{gear:a.gearRecommendations,manage:true,skip:infoStackSkip(a.detail,a.activityMaster)})}</div>`;const _navHtml=detailNavHtml([['sec-cover','封面'],['sec-detail',_manualMode?'活动详情':'智能详情']].concat(_manualMode?[]:[['sec-ops','行程与清单']]).concat([['sec-leaders','带队领队'],['sec-rules','报名与政策'],['sec-occ','团期价格']]));const pane=$(_manualMode?'#manualActivityDetail':'#activityDetail');if(!pane)return;pane.innerHTML=`${_navHtml}<div class="act-head"><div class="act-head__id"><h2>${esc(a.title)}</h2><div class="sub">${esc(a.event_date||'')} · ${esc(a.location||'')} · ${money(a.price)} · ${a.occurrences?.length||0} 个团期 · ${a.status==='draft'?'<span class="tag orange">草稿</span>':'<span class="tag">已发布</span>'}</div></div><div class="act-head__ops">${a.status==='draft'?`<button class="btn" onclick="publishActivity(${id})">发布活动</button>`:''}${_manualMode?'':'<button class="btn ghost" onclick="goContentForActivity('+id+')">去做宣发内容</button>'}<a class="btn ghost" href="${shareUrl(`/web?club_id=${CLUB}&activity=${id}&v=${_cverId(a)}`)}" target="_blank" style="text-decoration:none">打开C端</a>${a.status==='published'?`<button class="btn secondary" onclick="shareActivity(${id})">分享活动</button><button class="btn ghost" onclick="republishActivity(${id})" title="把当前这一版重新发布一次：C 端拿到的永远是最新版，这一步同时刷新 C 端版本戳，已打开的顾客页面会出现「有新版」提示">重新发布 / 同步 C 端</button>`:''}${(!_manualMode&&a.detailVersion?.canRegenerate)?`<button class="btn secondary" onclick="openRegenerateModal(${id})">重新生成 / 换一版</button>`:''}<button class="btn ghost" onclick="editActivity(${id})">编辑基本信息</button><button class="btn ghost" onclick="deleteActivity(${id})">删除活动</button></div></div>${conflicts.length?`<div class="notice warn">发现真实冲突：${conflicts.map(esc).join('；')}</div>`:''}<div class="act-meta">${_syncNoticeHtml(a)}</div><div class="card section" id="sec-cover"><div class="panel-title"><div><h3>活动封面</h3><div class="sub" style="margin-top:4px">把图片拖进卡片或点「选择图片」；上传时自动裁到封面最佳视觉（16:9），也可手动裁剪。</div></div></div><div class="act-cover" id="actCoverDrop"><div class="act-cover__thumb${a.cover?' has':''}" style="${a.cover?`background-image:url('/api/club/${CLUB}/activities/${a.id}/cover')`:''}">${a.cover?'':'<span>未设封面</span>'}</div><div class="act-cover__ops"><input id="coverFile" type="file" accept="image/*" style="display:none" onchange="coverPicked()"><button class="btn secondary" type="button" onclick="document.getElementById('coverFile').click()">选择图片</button><button class="btn ghost" type="button" onclick="uploadCover(${a.id},true)">✂️ 手动裁剪</button>${_manualMode?'':'<button class="btn ghost" type="button" onclick="autoCover('+a.id+')" title="从这份资料抽出的照片里挑一张做封面（优先沿用详情首图）">智能从素材选一张</button>'}<div class="sub" id="coverPickName" style="margin-top:2px">拖入图片后自动裁剪上传</div></div></div></div><div id="sec-detail">${_manualMode?_promoEditorShell(id,String((a.detail&&a.detail.promoHtml)||'')):`<div class="act-secbar"><span class="sub">活动详情 · 支持手动图文排版</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" onclick="togglePromoEditor(${id})">✏️ 编辑图文详情</button></span></div>${renderPromo(a.detail,a.activityMaster,{hideButton:true})}`}</div>${_opsHtml}${renderLeaderCard(a,id)}<div id="sec-rules">${pointsPolicyCard(a)}${refundPolicyCard(a)}${participantPolicyCard(a)}</div>${window.renderPackageSection?renderPackageSection(a,id):''}<div class="card section" id="sec-occ"><div class="panel-title"><h3>团期 / 价格 / 名额</h3><button class="btn secondary" onclick="quickAddOccurrence(${id})">＋ 添加团期</button></div>${(a.occurrences||[]).map(o=>{const oc=_occRange(o),lbl=String(o.label||'').trim();const multi=!!(oc&&oc.multi);const title=lbl||(oc?(multi?oc.st.md+' ～ '+oc.en.md:oc.st.md):'团期');const sub=lbl?(oc?oc.full+' · ':'')+(multi?'多日行程 · ':'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity:(oc?(multi?oc.st.wd+' '+oc.st.t+' 出发 · '+oc.en.wd+' '+oc.en.t+' 返程 · ':oc.st.wd+' '+oc.st.t+' · '):'')+money(o.price)+' · 已售 '+o.sold+'/'+o.capacity;const tag=multi&&!/～|~/.test(lbl)?' <span class="tag">多日</span>':'';/* 团期行此前只有文字、没有任何操作入口：老板改不了时间/价格/名额（用户截图实证）。
    现在每行都给出「改时间 / 价格」与「删除」；并把两种容易被当成 bug 的状态直接标出来：
    ¥0 不是出错而是「价格待定」（成本表来源的活动在俱乐部定价前会归零），
    已停止报名的团期也要一眼可见，否则老板会以为 C 端还能报。 */
@@ -427,6 +428,7 @@ if(a.activityMaster&&a.activityMaster.createdVia!=='manual'&&_noPlan){
     +'也可以直接「编辑基本信息」手工补全。</div>');
   pane.prepend(w);
 }
+if(_manualMode){const _dh=pane.querySelector('#sec-detail');if(_dh)_wirePromoEditor(_dh,id)}
 if(window.matchMedia&&matchMedia('(max-width:1180px)').matches)setTimeout(()=>pane.scrollIntoView({behavior:'smooth',block:'start'}),60);syncActRail()}catch(e){showAlert({title:'打开活动失败',message:e.message})}}
 
 function pointsPolicyCard(a){
@@ -803,13 +805,15 @@ function wireRtCanvas(canvas,root){
     lbl.textContent='插图';file.value='';
   };
 }
-/* 图文详情：在 #sec-detail 内原位展开编辑器（非弹窗），保存 PATCH promoHtml 后重绘详情。 */
-async function togglePromoEditor(id){
-  const host=$('#sec-detail');if(!host||$('#promoEditor'))return;
-  let a=currentActivity&&Number(currentActivity.id)===Number(id)?currentActivity:null;
-  try{a=a||await api(`/api/club/${CLUB}/activities/${id}`)||{}}catch(e){}
-  const init=String((a&&a.detail&&a.detail.promoHtml)||'');
-  host.innerHTML=`<div class="act-secbar"><span class="sub">活动详情 · 正在编辑图文</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" id="promoEdCancel">取消</button><button class="btn sm" type="button" id="promoEdSave">保存图文详情</button></span></div>`+promoEditorHtml(init);
+/* 图文详情：在 #sec-detail 内原位展开编辑器（非弹窗），保存 PATCH promoHtml 后重绘详情。
+   2026-12-01 重构：外壳/绑定拆成 _promoEditorShell/_wirePromoEditor 供「手动模式默认编辑态」复用；
+   查询必须限定在当前模式 pane 内——smart/manual 两个 pane 各有一份 #sec-detail，
+   全文档 querySelector 会命中 display:none 那份，编辑器写进隐藏容器 → 「点了没反应」。 */
+function _actPaneSel(){return ACT_MODE==='manual'?'#manualActivityDetail':'#activityDetail'}
+function _promoEditorShell(id,init){
+  return `<div class="act-secbar"><span class="sub">活动详情 · 正在编辑图文</span><span class="act-secbar__btns"><button class="btn ghost sm" type="button" id="promoEdCancel">取消</button><button class="btn sm" type="button" id="promoEdSave">保存图文详情</button></span></div>`+promoEditorHtml(init);
+}
+function _wirePromoEditor(host,id){
   const canvas=host.querySelector('.rt-canvas');
   wireRtCanvas(canvas,host);
   const close=()=>{if(typeof currentActivity!=='undefined'&&currentActivity&&Number(currentActivity.id)===Number(id)){openActivity(id)}else host.innerHTML=''};
@@ -822,6 +826,15 @@ async function togglePromoEditor(id){
       if(typeof currentActivity!=='undefined'&&currentActivity&&Number(currentActivity.id)===Number(id)){await openActivity(id)}else host.innerHTML='';
     }catch(e){toast((e&&e.message)||'保存失败')}
   };
+}
+async function togglePromoEditor(id){
+  const pane=$(_actPaneSel());const host=pane&&pane.querySelector('#sec-detail');
+  if(!host||pane.querySelector('#promoEditor'))return;
+  let a=currentActivity&&Number(currentActivity.id)===Number(id)?currentActivity:null;
+  try{a=a||await api(`/api/club/${CLUB}/activities/${id}`)||{}}catch(e){}
+  const init=String((a&&a.detail&&a.detail.promoHtml)||'');
+  host.innerHTML=_promoEditorShell(id,init);
+  _wirePromoEditor(host,id);
 }
 /* 行程与清单：在 #sec-ops 内原位展开三个逐行 textarea（非弹窗）。
    显式装备分组存在时，把清单行的增删映射回三组（_mergeChecklistGroups），避免覆盖丢分组。 */
