@@ -68,8 +68,53 @@
       ${kind==='camp'?`<button class="btn ghost" onclick="orderInfoCampGuest(${id})">修改预订人</button>`:''}
     </div><div class="sub" style="margin-top:8px">改价 / 退款登记都会写入「操作留痕」。活动退款仍需到「退款审核」通过后才会走支付渠道。</div>`;
   }
+  /* 2026-12-02 UI9：操作留痕人性化——action 枚举转中文、before/after 只列「变化字段」的中文摘要，
+     不再整段吐原始 JSON（此前用户看到 前{} → 后{"participantIds":[5],...} 像乱码）。
+     兜底：未知字段原样显示键名与值，绝不丢信息。 */
+  const OP_ACTION_CN={profile_update:'补全 / 修正资料',participant_replace:'变更参加人',
+    refund_request:'发起退款',participant_refund_request:'参加人退款',price_adjust:'改价',
+    refund_offline_record:'线下退款登记',guest_update:'修改预订人'};
+  const OP_FIELD_CN={participantIds:'参加人',refundIds:'退款单号',refundRequestId:'退款单号',
+    cashAmount:'退款金额',refundAmount:'退款金额',payable:'应付',total:'订单总额',
+    channel:'渠道',note:'备注',guestName:'预订人',guestPhone:'预订人电话',
+    name:'姓名',phone:'手机',id_type:'证件类型',id_number:'证件号码',
+    emergency_contact_name:'紧急联系人',emergency_contact_phone:'紧急联系人电话',
+    notes:'备注',status:'状态',form_status:'资料状态',checkin_status:'签到',
+    insurance_status:'保险',reason:'原因'};
+  const opMoneyKey=k=>/amount|payable|total|cash|price/i.test(k);
+  function opVal(k,v){
+    if(v===null||v===undefined||v==='')return '—';
+    if(typeof v==='number'&&opMoneyKey(k))return '¥'+v.toFixed(2);
+    if(k==='channel')return v==='offline'?'线下':String(v);
+    if(k==='id_type')return v==='id_card'?'身份证':String(v);
+    if(Array.isArray(v))return v.map(x=>(k==='participantIds'||/Ids?$/.test(k))?'#'+x:String(x)).join('、');
+    if(typeof v==='object')return JSON.stringify(v);
+    return String(v);
+  }
+  function opDiff(before,after){
+    before=(before&&typeof before==='object'&&!Array.isArray(before))?before:{};
+    after=(after&&typeof after==='object'&&!Array.isArray(after))?after:{};
+    const has=Object.prototype.hasOwnProperty;
+    const keys=[...new Set([...Object.keys(before),...Object.keys(after)])].filter(k=>{
+      const inB=has.call(before,k), inA=has.call(after,k);
+      if(inB&&inA)return JSON.stringify(before[k])!==JSON.stringify(after[k]);
+      if(!inB&&inA)return true;   /* 新增字段 */
+      return false;               /* 只在 before 携带、after 未提供：视为未变，不列 */
+    });
+    if(!keys.length)return '';
+    const hasBefore=Object.keys(before).length>0;
+    const parts=keys.map(k=>{
+      const label=OP_FIELD_CN[k]||k;
+      if(!has.call(before,k))return `${label}：${opVal(k,after[k])}`;
+      return `${label} ${opVal(k,before[k])} → ${opVal(k,after[k])}`;
+    });
+    return (hasBefore?'变更：':'内容：')+parts.join(' · ');
+  }
   function logHtml(logs){
-    return (logs||[]).map(l=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${escHtml(l.action)} <span class="tag">${escHtml(l.actor||'club')}</span></div><div class="list-row__sub">${escHtml(String(l.created_at||'').slice(0,16).replace('T',' '))} · ${escHtml(l.reason||'未填原因')}</div>${l.before||l.after?`<div class="list-row__sub">前 ${escHtml(JSON.stringify(l.before||{}))} → 后 ${escHtml(JSON.stringify(l.after||{}))}</div>`:''}</div></div>`).join('')||'<div class="empty">暂无人工干预记录</div>';
+    return (logs||[]).map(l=>{
+      const diff=opDiff(l.before,l.after);
+      return `<div class="list-row"><div class="list-row__main"><div class="list-row__title">${escHtml(OP_ACTION_CN[l.action]||l.action)} <span class="tag">${escHtml(l.actor||'club')}</span></div><div class="list-row__sub">${escHtml(String(l.created_at||'').slice(0,16).replace('T',' '))} · ${escHtml(l.reason||'未填原因')}</div>${diff?`<div class="list-row__sub">${escHtml(diff)}</div>`:''}</div></div>`;
+    }).join('')||'<div class="empty">暂无人工干预记录</div>';
   }
 
   window.openOrderInfo=async function(kind,id){
