@@ -51,14 +51,15 @@ rid=paid['registrationId']
 assert paid['participantCount']==3
 ps=ok('get',f'/api/public/registrations/{rid}/participants').json()['participants']
 assert len(ps)==3
-# deterministic equal allocation: 300 gross, 288 cash, 100 club pts, 100 gear pts, 10 club benefit per person.
+# 2026-12-02 资产边界：活动只吃俱乐部活动积分，传进来的 gearPoints 被忽略。
+# deterministic equal allocation: 300 gross, 289 cash, 100 club pts, 0 gear pts, 10 club benefit per person.
 for p in ps:
     assert abs(float(p['allocated_original_amount'])-300)<0.01
-    assert abs(float(p['allocated_cash_paid'])-288)<0.01
+    assert abs(float(p['allocated_cash_paid'])-289)<0.01
     assert int(p['allocated_club_points_used'])==100
-    assert int(p['allocated_gear_points_used'])==100
+    assert int(p['allocated_gear_points_used'])==0
     assert abs(float(p['allocated_club_benefit_discount'])-10)<0.01
-    assert int(p['allocated_club_points_earned'])==288
+    assert int(p['allocated_club_points_earned'])==289
 
 with app.conn() as dbc:
     sold0=dbc.execute('SELECT sold FROM activity_occurrences WHERE id=?',(oid,)).fetchone()[0]
@@ -67,9 +68,9 @@ assert sold0==3
 # Refund the first participant only.
 p1=ps[0]
 quote=ok('get',f"/api/public/registrations/{rid}/participants/{p1['id']}/refund-quote").json()
-assert quote['eligible'] and abs(float(quote['cashRefundAmount'])-288)<0.01
+assert quote['eligible'] and abs(float(quote['cashRefundAmount'])-289)<0.01
 req=ok('post',f"/api/public/registrations/{rid}/participants/{p1['id']}/refund-request",json={'reason':'林野临时退出'}).json()
-assert req['refundScope']=='participant' and req['pointsToRestore']=={'club':100,'gear':100}
+assert req['refundScope']=='participant' and req['pointsToRestore']=={'club':100,'gear':0}
 ap=ok('post',f"/api/club/1/refunds/{req['refundRequestId']}/approve").json()
 assert ap['status'] in ('processing','succeeded'), ap
 ok('post','/api/commerce/events/refund-succeeded',json={'eventKey':'v14-p1','refundRequestId':req['refundRequestId'],'provider':'local','providerRefundId':'pr_1'})
@@ -103,7 +104,7 @@ with app.conn() as dbc:
     gp=dbc.execute('SELECT balance FROM gear_point_accounts WHERE user_id=1').fetchone()[0]
     allocations=[dict(x) for x in dbc.execute('SELECT * FROM participant_financial_allocations WHERE registration_id=? ORDER BY participant_id',(rid,)).fetchall()]
 assert reg['status']=='refunded' and reg['refund_status']=='succeeded'
-assert reg['partial_refund_count']==3 and abs(float(reg['partial_refund_cash_total'])-864)<0.01
+assert reg['partial_refund_count']==3 and abs(float(reg['partial_refund_cash_total'])-867)<0.01
 assert sold==0 and vstatus=='issued'
 assert cp==760  # 860 initial -100 coupon; all checkout points restored and all earned points reversed.
 assert gp==1280

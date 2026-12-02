@@ -74,22 +74,24 @@ gp=ok('post',f"/api/public/checkouts/{gc['checkoutId']}/confirm",json={'commerce
 print('SMOKE OK · CHECKOUT INTENT / POINT HOLDS / IDEMPOTENT PAYMENT EVENT')
 
 # v0.7 per-activity points policy: club owner controls earn/redeem.
-# 装备积分（Gear Points）的准入权与抵扣上限已归总平台（2026-10-24 设计纠正）：
-# 套餐决定有没有权益，比例由总平台按俱乐部设定，活动级开关与金额上限不再参与判定。
-# 所以这里的 payload 里虽然还带着 acceptGearPoints / gearPointsMaxDiscountAmount
-# （老前端的形状），后端会忽略它们 —— 断言改为按平台下发的生效比例算上限。
+# 2026-12-02 资产边界再收紧：装备积分只用于购买装备，活动侧恒不可用。
+# 平台规则（套餐资格 + 按俱乐部比例）仍保留，但只作用于装备商城；
+# payload 里的 acceptGearPoints / gearPointsMaxDiscountAmount 是历史形状，后端一律忽略。
+# 这里同时断言：活动积分仍按自己的百分比上限抵扣，装备积分不再产生任何补贴。
 pol=ok('patch',f'/api/club/1/activities/{aid}/points-policy',json={
     'enabled':True,'earnClubPoints':True,'acceptClubPoints':True,
     'clubPointsMaxDiscountPercent':1,'acceptGearPoints':True,'gearPointsMaxDiscountAmount':3
 }).json()
-assert pol['effective']['acceptClubPoints'] is True and pol['effective']['acceptGearPoints'] is True
-_gp_pct=float(pol.get('gearPointsRule',{}).get('redeemPercent') or 0)
-assert _gp_pct>0,'装备积分的生效比例应由总平台规则给出'
+assert pol['effective']['acceptClubPoints'] is True and pol['effective']['acceptGearPoints'] is False
+_gp_plan_pct=float(pol.get('gearPointsRule',{}).get('planPercent') or 0)
+assert _gp_plan_pct>0,'总平台套餐资格仍应下发（装备商城按此比例抵用）'
+assert float(pol.get('gearPointsRule',{}).get('redeemPercent') or 0)==0,'活动侧装备积分比例必须恒为 0'
 act=ok('get',f'/api/public/activities/{aid}').json(); occ=act['occurrences'][0]
 q=ok('get',f"/api/public/activities/{aid}/price-quote?occurrence_id={occ['id']}&user_id=1&club_points=999999&gear_points=999999").json()
 assert q['clubPointDiscount'] <= round(q['original']*0.01,2)+0.01
-# 装备积分补贴上限 = 订单金额 × 平台为该俱乐部设定的比例（不再是活动里的 3 元）
-assert q['platformPointSubsidy'] <= round(q['original']*_gp_pct/100,2)+0.01,(q['platformPointSubsidy'],_gp_pct)
+# 装备积分补贴在活动里恒为 0（平台比例只在装备商城生效）
+assert q['platformPointSubsidy']==0 and q['gearPointsUsed']==0, q['platformPointSubsidy']
+assert q['maxRedeemable']['gear']['allowed'] is False
 
 # The checkout snapshots policy. Later edits cannot rewrite an already-created bill.
 co3=ok('post',f'/api/public/activities/{aid}/checkout',json={
@@ -116,7 +118,7 @@ co4=ok('post',f'/api/public/activities/{aid}/checkout',json={
 paid4=ok('post',f"/api/public/checkouts/{co4['checkoutId']}/confirm",json={'commerceOrderId':'ord_policy_off'}).json()
 assert paid4['clubPointsEarned']==0
 
-# Platform gate wins over a club's activity toggle for Gear Points because platform funds that subsidy.
+# 活动侧装备积分恒不可用；平台总开关仍下发 platformGearPointsAllowed 供装备商城与后台核对。
 ok('patch','/api/platform/points-policy',json={'gearPointsActivityRedeemEnabled':False})
 ok('patch',f'/api/club/1/activities/{aid}/points-policy',json={
     'enabled':True,'earnClubPoints':True,'acceptClubPoints':True,'clubPointsMaxDiscountPercent':100,

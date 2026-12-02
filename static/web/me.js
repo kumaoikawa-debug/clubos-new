@@ -956,7 +956,7 @@ function meCampOrderDetailHtml(o){
   ar('商品金额',o.goodsAmount||0);
   if(Number(o.memberDiscount)>0) ar('会员立减',-Number(o.memberDiscount),'is-cut');
   if(Number(o.clubPointDiscount)>0) ar('积分抵扣',-Number(o.clubPointDiscount),'is-cut');
-  if(Number(o.gearPointDiscount)>0) ar('装备积分抵扣',-Number(o.gearPointDiscount),'is-cut');
+  /* 2026-12-02：营地订单不再展示装备积分抵扣（装备积分只用于装备商城）。 */
   if(Number(o.voucherDiscount)>0) ar('优惠券',-Number(o.voucherDiscount),'is-cut');
   if(Number(o.depositAmount)>0) ar('押金',o.depositAmount);
   amts.push('<div class="me-campd__amt is-total"><span>合计</span><b>'+money(o.total||0)+'</b></div>');
@@ -1116,10 +1116,20 @@ function meGearOrderDetailHtml(o){
   /* 不把 JSON.stringify(o) 塞进双引号 onclick（对象里的双引号会截断属性 → Unexpected end of input）。
      只传 id，由包装函数从 ME.oc 取对象再交给已有的 requestGearAfterSales。 */
   if(o.status!=='refunded')ops+='<button class="me-campd__btn" type="button" onclick="meOrdCloseDetail();meOrdGearAfterSales('+Number(o.id)+')">申请售后</button>';
+  /* 2026-12-02 装备结算明细：把装备积分那一行讲完整 ——
+     用了多少分、几分抵 ¥1、抵了多少钱，全部取成交时落账的快照，
+     不按当前平台比例重算，否则日后调比例会改写历史订单的账。 */
+  const gpUsed=Number(o.gear_points_used||0),gpRate=Math.max(1,Number(o.gear_point_rate||100));
+  const gpCut=Number(o.platform_point_subsidy||0),vCut=Number(o.platform_benefit_subsidy||0);
+  let fee=meOrdAmt('商品金额',o.total||o.cash_paid||0);
+  if(gpCut>0)fee+=meOrdAmt('装备积分抵扣',-gpCut,'is-cut')
+    +'<div class="me-campd__amt" style="font-size:12px;color:var(--w-muted);justify-content:flex-end"><span>'+gpUsed+' 装备积分 · '+gpRate+' 分抵 ¥1（总平台设定）</span></div>';
+  if(vCut>0)fee+=meOrdAmt('福利券补贴',-vCut,'is-cut');
+  fee+=meOrdAmt('实付金额',o.cash_paid||0,'is-total');
   return '<div class="me-campd__st">'+meBadge(meOrderSt(o.status,'gear'),meOrderTone(o.status,'gear'))+'</div>'
     +'<div class="me-campd__kvs">'+kvs+'</div>'
     +(itemHtml?'<div class="me-campd__sec"><h4>商品明细</h4>'+itemHtml+'</div>':'')
-    +'<div class="me-campd__sec"><h4>费用</h4>'+meOrdAmt('实付金额',o.total||o.cash_paid||0,'is-total')+'</div>'
+    +'<div class="me-campd__sec"><h4>费用</h4>'+fee+'</div>'
     +(cases?'<div class="me-campd__sec"><h4>退款 / 售后单</h4>'+cases+'</div>':'')
     +(ops?'<div class="me-campd__ops">'+ops+'</div>':'');
 }

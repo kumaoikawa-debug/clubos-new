@@ -972,6 +972,11 @@ def _run_compat_migrations(c):
     # 存量等级全部落 0，等价于「升级前所有等级都用同一个换算率」，行为零变化。
     _ensure_column(c,'club_member_tiers','points_redeem_rate','points_redeem_rate INTEGER NOT NULL DEFAULT 0')
     _ensure_column(c,'activities','member_discount_enabled','member_discount_enabled INTEGER NOT NULL DEFAULT 0')
+    # 2026-12-02 活动级优惠券开关：存量活动默认仍接受优惠券，行为零变化。
+    _ensure_column(c,'activities','accept_voucher','accept_voucher INTEGER NOT NULL DEFAULT 1')
+    # 2026-12-02 装备订单结算明细：存量订单没有积分快照，按 0 / 100 分抵 ¥1 兜底。
+    _ensure_column(c,'gear_orders','gear_points_used','gear_points_used INTEGER NOT NULL DEFAULT 0')
+    _ensure_column(c,'gear_orders','gear_point_rate','gear_point_rate INTEGER NOT NULL DEFAULT 100')
     _ensure_column(c,'member_benefits','face_json','face_json TEXT')
     _ensure_column(c,'clubs','referral_coupon_benefit_id','referral_coupon_benefit_id INTEGER NOT NULL DEFAULT 0')
     _ensure_column(c,'club_members','invite_code','invite_code TEXT')

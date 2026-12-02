@@ -181,7 +181,7 @@ set_platform_setting('gear_points_activity_redeem_enabled', '1')
 check('总开关恢复 → 回到套餐默认 20%',
       abs(resolve(PRO).redeem_percent - 20.0) < 1e-6)
 
-print('\n== 8. 活动级字段彻底退出判定 ==')
+print('\n== 8. 装备积分退出活动判定，但平台规则本身仍给装备商城用 ==')
 with db.conn() as c:
     r = c.execute("SELECT id FROM activities WHERE status='published' ORDER BY id LIMIT 1").fetchone()
     ACT = int(r['id']) if r else 0
@@ -191,12 +191,13 @@ if ACT:
     pol = appmod.activity_points_policy.from_activity(
         {'points_enabled': 1, 'accept_gear_points': 0, 'gear_points_max_discount_amount': 0},
         resolve(PRO))
-    check('活动把装备积分关掉且金额上限设 0 → 平台规则仍然生效',
-          pol.effective_accept_gear_points is True,
+    check('2026-12-02：活动侧装备积分恒不可用（与活动开关无关）',
+          pol.effective_accept_gear_points is False,
           f'acceptGearPoints={pol.effective_accept_gear_points}')
-    check('生效比例来自平台（20%），不是活动里的 0',
-          abs(pol.effective_gear_points_percent - 20.0) < 1e-6,
-          pol.effective_gear_points_percent)
+    check('活动侧生效比例恒 0，平台 20% 只留给装备商城',
+          abs(pol.effective_gear_points_percent - 0.0) < 1e-6
+          and abs(resolve(PRO).redeem_percent - 20.0) < 1e-6,
+          (pol.effective_gear_points_percent, resolve(PRO).redeem_percent))
     with db.conn() as c:
         c.execute('UPDATE activities SET accept_gear_points=1, gear_points_max_discount_amount=NULL WHERE id=?', (ACT,))
 else:
@@ -261,17 +262,19 @@ if ACT:
     r = client.get(f'/api/club/{PRO}/activities/{ACT}')
     if r.status_code == 200:
         rule = (r.json().get('pointsPolicy') or {}).get('gearPointsRule') or {}
-        check('俱乐部端下发的生效比例与判定一致',
-              abs(float(rule.get('redeemPercent')) - expected) < 1e-6,
-              f"{rule.get('redeemPercent')} vs {expected}")
+        check('俱乐部端下发的平台比例与判定一致（活动侧生效恒 0）',
+              abs(float(rule.get('clubPercent')) - expected) < 1e-6
+              and float(rule.get('redeemPercent')) == 0.0 and rule.get('allowed') is False,
+              f"{rule.get('clubPercent')} vs {expected}; {rule}")
         check('俱乐部端下发套餐名与权益上限',
               rule.get('planName') != '' and float(rule.get('planPercent')) == 20.0, rule)
     r = client.get(f'/api/public/activities/{ACT}')
     if r.status_code == 200:
         rule = (r.json().get('pointsPolicy') or {}).get('gearPointsRule') or {}
-        check('C 端下发的生效比例与判定一致',
-              abs(float(rule.get('redeemPercent')) - expected) < 1e-6,
-              f"{rule.get('redeemPercent')} vs {expected}")
+        check('C 端下发的平台比例与判定一致（活动侧不展示为可抵）',
+              abs(float(rule.get('clubPercent')) - expected) < 1e-6
+              and float(rule.get('redeemPercent')) == 0.0 and rule.get('allowed') is False,
+              f"{rule.get('clubPercent')} vs {expected}; {rule}")
     r = client.get('/api/platform/points-policy')
     item = {int(x['clubId']): x for x in (r.json().get('clubs') or [])}.get(PRO) or {}
     check('平台端下发的生效比例与判定一致',
@@ -292,12 +295,20 @@ check('俱乐部端提到 acceptGearPoints 只用于只读展示（不是 input 
       'acceptGearPoints' not in club_js
       or not any(('input' in ln and 'acceptGearPoints' in ln) for ln in club_js.split('\n')),
       '出现了 input 与 acceptGearPoints 同行 → 说明做成了开关')
-check('俱乐部端展示的是平台统一规则（只读）',
-      'gearPointsRule' in club_js and '由总平台统一控制' in club_js)
-check('俱乐部端保存积分规则的 payload 不含装备积分字段',
-      'acceptGearPoints' not in club_js.split('function savePointsPolicy')[1].split('}')[0])
-check('C 端文案说的是「总平台为该俱乐部设定的比例」',
-      'gearPointsRedeemPercent' in web_js and '总平台已为本俱乐部设定' in web_js)
+check('俱乐部端不再展示装备积分抵用介绍，改为两个活动级营销开关',
+      '装备积分：不参与' in club_js
+      and 'ppMemberDiscount' in club_js and 'ppAcceptVoucher' in club_js)
+check('俱乐部端保存积分规则的 payload 不含装备积分字段，但含两个新开关',
+      'acceptGearPoints' not in club_js.split('function savePointsPolicy')[1].split('}')[0]
+      and 'memberDiscountEnabled' in club_js.split('function savePointsPolicy')[1].split('}')[0]
+      and 'acceptVoucher' in club_js.split('function savePointsPolicy')[1].split('}')[0])
+check('C 端活动详情不再介绍装备积分，报名链路只保留活动积分',
+      '装备积分只用于装备商城' in web_js
+      and 'gearPointsRedeemPercent' not in web_js
+      and 'gear_points=${gp}' not in web_js)
+check('C 端装备结算页按总平台按俱乐部设定的比例展示上限',
+      'coGearPointsRow' in web_js and 'gear-points-policy' in web_js
+      and '总平台设定本俱乐部单笔最多抵订单金额' in web_js)
 check('平台端有按俱乐部配置表', 'gearPolicyTable' in plat_html and 'gearPolicyTable' in plat_js)
 check('平台端配置表是真表格（表头：俱乐部/套餐/是否可抵/生效比例/生效状态）',
       '<table class="table">' in plat_html

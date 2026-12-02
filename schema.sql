@@ -206,6 +206,9 @@ CREATE TABLE IF NOT EXISTS activities (
   -- 2026-11-03 起默认开启：会员等级折扣是会员卡的核心权益，购买会员卡即应对全部活动生效；
   -- 之前默认 0 且后台无开关，导致会员 9 折永远不生效。需要单独排除某场活动时再置 0（保留为可关闭的 opt-out）。
   member_discount_enabled INTEGER NOT NULL DEFAULT 1,
+  -- 2026-12-02 活动级「是否接受优惠券」：利润薄的活动可关闭，顾客不可选券。
+  -- 默认 1 保持存量活动行为；opt-out 才置 0。
+  accept_voucher INTEGER NOT NULL DEFAULT 1,
   club_points_earn_rate_override REAL,
   refund_enabled INTEGER NOT NULL DEFAULT 1,
   refund_policy_json TEXT,
@@ -442,6 +445,10 @@ CREATE TABLE IF NOT EXISTS gear_orders (
   total REAL NOT NULL,
   cash_paid REAL NOT NULL DEFAULT 0,
   platform_point_subsidy REAL NOT NULL DEFAULT 0,
+  -- 2026-12-02 装备结算明细：成交时实际用掉的装备积分与「几分抵 ¥1」快照。
+  -- 只记快照不重算：总平台日后改比例不能改写历史订单的账。
+  gear_points_used INTEGER NOT NULL DEFAULT 0,
+  gear_point_rate INTEGER NOT NULL DEFAULT 100,
   platform_benefit_subsidy REAL NOT NULL DEFAULT 0,
   benefit_redemption_ids_json TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'paid',

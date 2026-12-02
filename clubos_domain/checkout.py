@@ -192,6 +192,10 @@ class CheckoutEngine:
             logger.warning('campaign context snapshot failed (activity=%s): %s', activity.get('id'), e)
             campaign_context = None
             campaign_discount = 0.0
+        # 2026-12-02 活动级券开关：利润薄的活动可关闭优惠券，后端硬闸门 ——
+        # 即便 C 端误传券码也不得抵扣（与 price-quote 同判据，杜绝「显示能抵、下单不抵」）。
+        if not policy.accept_voucher:
+            voucher_codes = []
         intent_id=self._new_id()
         benefit_quote={'clubDiscount':0.0,'platformSubsidy':0.0,'totalDiscount':0.0,'applied':[]}
         if self.benefits and voucher_codes:
@@ -245,12 +249,30 @@ class CheckoutEngine:
         rate,member_discount=self._member_gear_discount(c,club_id=club_id,user_id=user_id,gross=original)
         original=round(original-member_discount,2)
         wallet=self.wallet_snapshot(c,user_id,club_id)
+        # 2026-12-02 用户规则：装备积分只能买装备，且比例仍由总平台按每家 SaaS 用户设定。
+        # 这里把平台解析出的「套餐资格 + 按俱乐部比例」接到装备报价上 —— 活动/营地侧
+        # 同样的服务在 ActivityPointsPolicy 里被强制置 0，两边共用同一个规则源、互不串用。
+        gear_pol=None
+        if self.gear_points_policy is not None:
+            gear_pol=self.gear_points_policy.resolve(c,int(club_id))
+        gear_allowed=bool(gear_pol.allowed) if gear_pol is not None else True
+        gear_pct=(max(0.0,min(100.0,float(gear_pol.redeem_percent)))
+                  if gear_pol is not None else None)
         # Club Points never pay for platform gear. Gear Points are platform funded.
         quote=self.points.quote(amount=original,club_points_balance=0,gear_points_balance=wallet['gearPoints'],
                                 requested_club_points=0,requested_gear_points=requested_gear_points,
-                                allow_club_points=False,allow_gear_points=True)
+                                allow_club_points=False,allow_gear_points=gear_allowed,
+                                gear_points_max_discount_percent=gear_pct)
+        max_redeemable=self.points.max_redeemable(
+            amount=original,club_points_balance=0,gear_points_balance=wallet['gearPoints'],
+            allow_club_points=False,allow_gear_points=gear_allowed,
+            gear_points_max_discount_percent=gear_pct)
         intent_id=self._new_id()
         benefit_quote={'clubDiscount':0.0,'platformSubsidy':0.0,'totalDiscount':0.0,'applied':[],
+                       # C 端结算明细据此解释「为什么最多只能用这些积分」，与真实扣减同源。
+                       'gearPointsPolicy':(gear_pol.as_dict() if gear_pol is not None
+                                           else {'allowed':True,'redeemPercent':100.0}),
+                       'maxRedeemable':max_redeemable,
                        # 套餐装备折扣由平台承担：装备订单本来就禁止用「俱乐部承担」的福利券
                        # （见下面的 clubDiscount 校验），俱乐部佣金仍按商品原价计提，
                        # 俱乐部改不了折扣（那是平台按套餐定的），更不会因此做到亏本。
@@ -466,10 +488,13 @@ class CheckoutEngine:
             resolved.append((p,q))
         addr=payload.get('address') or {}
         c.execute('''INSERT INTO gear_orders(user_id,source_club_id,total,cash_paid,platform_point_subsidy,
-                     platform_benefit_subsidy,benefit_redemption_ids_json,status,club_commission,commerce_order_id,payment_status,
+                     gear_points_used,gear_point_rate,platform_benefit_subsidy,benefit_redemption_ids_json,
+                     status,club_commission,commerce_order_id,payment_status,
                      shipping_consignee,shipping_phone,shipping_address)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                   (intent['user_id'],intent['club_id'],intent['original_amount'],intent['cash_amount'],intent['platform_point_subsidy'],
+                   int(intent.get('gear_points_reserved') or 0),
+                   max(1,int(self.setting('gear_points_redeem_rate',100))),
                    intent.get('platform_benefit_subsidy',0),intent.get('benefit_redemption_ids_json') or '[]',
                    'paid',commission,commerce_order_id,'succeeded',
                    addr.get('consignee') or None,addr.get('phone') or None,

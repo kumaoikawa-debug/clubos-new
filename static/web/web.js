@@ -1243,7 +1243,7 @@ function bindProductGallery(){
    （会员折扣 / 积分 / 福利券逐行列明）。本页只做预估：会员价与积分余额都来自
    真实接口，但「最终以服务端结算为准」这句话必须写在页面上 —— 支付面板与收据里
    的服务端数字才是准的。 */
-let CO_ITEMS=[],CO_ADDRS=[],CO_ADDR_ID=null,CO_VOUCHERS=[],CO_POINTS=0,CO_VOUCHER='',CO_POINTS_MAX=0,CO_FROM_CART=false;
+let CO_ITEMS=[],CO_ADDRS=[],CO_ADDR_ID=null,CO_VOUCHERS=[],CO_POINTS=0,CO_VOUCHER='',CO_POINTS_MAX=0,CO_FROM_CART=false,CO_GEAR_POLICY=null,CO_GEAR_RATE=100;
 /* #860：结算页券列表必须与下单 hold 用同一份「订单真实对象」判据。
    装备订单带商品/分类 ID，活动报名带活动 ID；否则指定商品/分类的券会在列表里
    显示可抵、选中后下单却被拒（列表与 hold 口径漂移）。 */
@@ -1291,10 +1291,14 @@ async function openGearCheckout(items,fromCart){
   CO_ITEMS=items;CO_FROM_CART=!!fromCart;
   showCheckoutPane();
   box.innerHTML='<div class="w-pd__sk">'+wSkMini(1)+'</div>';
-  CO_ADDR_ID=null;CO_VOUCHER='';CO_POINTS=0;CO_POINTS_MAX=0;CO_ADDRS=[];CO_VOUCHERS=[];
+  CO_ADDR_ID=null;CO_VOUCHER='';CO_POINTS=0;CO_POINTS_MAX=0;CO_ADDRS=[];CO_VOUCHERS=[];CO_GEAR_POLICY=null;CO_GEAR_RATE=100;
   let wallet={gearPoints:0};
   try{wallet=await api(`/api/public/users/${USER}/wallet?club_id=${CLUB}`)}catch(e){}
-  CO_POINTS_MAX=Number(wallet.gearPoints||0);
+  /* 2026-12-02：装备积分抵用比例由总平台按本俱乐部设定，前端只读展示、不自己算规则。
+     规则读取失败时按「不可用」处理 —— 宁可少抵，也不能让顾客看到能抵而下单选填被砍。 */
+  try{CO_GEAR_POLICY=await api(`/api/public/clubs/${CLUB}/gear-points-policy`)}catch(e){CO_GEAR_POLICY={allowed:false,reason:'抵用规则读取失败，暂不可用'}}
+  CO_GEAR_RATE=Math.max(1,Number(CO_GEAR_POLICY&&CO_GEAR_POLICY.redeemRate||100));
+  coSyncPointsCap(Number(wallet.gearPoints||0));
   try{CO_ADDRS=await api(`/api/public/users/${USER}/addresses`)||[]}catch(e){}
   try{CO_VOUCHERS=await api(`/api/public/clubs/${CLUB}/vouchers?user_id=${USER}&kind=gear`+_gearVchScope())||[]}catch(e){}
   box.innerHTML=gearCheckoutHtml();
@@ -1393,6 +1397,19 @@ function coOpenAddrSheet(id){
   }});
 }
 function coEditAddr(e,id){e.stopPropagation();coOpenAddrSheet(id);}
+/* 本单会员价小计（积分抵扣基数）：与服务端 create_gear_intent 的 amount 同口径 ——
+   先扣套餐会员折扣，再按总平台比例算装备积分上限。 */
+function coMemberBase(){
+  return (CO_ITEMS||[]).reduce((s,it)=>s+memberPriceOf(it.p,it.v)*Math.max(1,Number(it.qty||1)),0);
+}
+/* 把「钱包余额」与「总平台按俱乐部设定的单笔比例上限」收敛成一个可用的积分额度。 */
+function coSyncPointsCap(walletCap){
+  walletCap=Math.max(0,Number(walletCap||0));
+  const pct=CO_GEAR_POLICY&&CO_GEAR_POLICY.allowed?Math.max(0,Number(CO_GEAR_POLICY.redeemPercent||0)):0;
+  const ruleCap=Math.floor(coMemberBase()*pct/100*CO_GEAR_RATE+1e-9);
+  CO_POINTS_MAX=Math.max(0,Math.min(walletCap,ruleCap));
+  CO_POINTS=Math.min(CO_POINTS,CO_POINTS_MAX);
+}
 function coOnPoints(){
   const inp=$('#coPtsInp');if(!inp)return;
   let n=Math.floor(Number(inp.value||0));
@@ -1414,7 +1431,7 @@ function coCalc(){
   });
   const memberCut=Math.max(0,gross-base);
   const isMem=memberCut>0.004;
-  const ptsUsed=Math.min(CO_POINTS,CO_POINTS_MAX,Math.floor(base*100+1e-9));
+  const ptsUsed=Math.min(CO_POINTS,CO_POINTS_MAX,Math.floor(base*CO_GEAR_RATE+1e-9));
   const ptsCut=ptsUsed/100;
   const vv=(CO_VOUCHERS||[]).find(x=>x.voucher_code===CO_VOUCHER);
   const vCut=Math.min(Number(vv&&vv.cash_value||0),Math.max(0,base-ptsCut));
@@ -1444,6 +1461,15 @@ function coItemHtml(it){
       </div>
     </div>`;
 }
+/* 装备积分抵用明细：把「为什么最多只能用这些」讲清楚 ——
+   余额、总平台按本俱乐部设定的单笔比例、几分抵 ¥1，三件事都来自服务端。 */
+function coGearPointsRow(c){
+  const pol=CO_GEAR_POLICY||{},allowed=!!pol.allowed,pct=Math.max(0,Number(pol.redeemPercent||0));
+  const capCash=CO_POINTS_MAX/CO_GEAR_RATE;
+  if(!allowed||pct<=0)
+    return `<div class="w-co__row"><span>装备积分抵扣</span><span class="w-co__pts"><em>${esc(pol.reason||'当前规则不支持装备积分抵用')}</em></span></div>`;
+  return `<div class="w-co__row"><span>装备积分抵扣</span><span class="w-co__pts"><input id="coPtsInp" type="number" min="0" max="${CO_POINTS_MAX}" value="${CO_POINTS}" inputmode="numeric" oninput="coOnPoints()" aria-label="使用装备积分"><b id="coPtsRow">-${money(c.ptsCut)}</b><em>总平台设定本俱乐部单笔最多抵订单金额的 ${pct}% · 本单最多抵 ${money(capCash)}（${CO_POINTS_MAX} 分）· ${CO_GEAR_RATE} 分抵 ¥1</em></span></div>`;
+}
 function gearCheckoutHtml(){
   if(!CO_ITEMS.length)return '';
   const c=coCalc();
@@ -1456,7 +1482,7 @@ function gearCheckoutHtml(){
     <div class="w-co__rows">
       <div class="w-co__row"><span>商品金额（${c.count} 件）</span><b>${money(c.gross)}</b></div>
       ${c.isMem?`<div class="w-co__row w-co__row--cut"><span>会员等级折扣</span><b>-${money(c.memberCut)}</b></div>`:''}
-      ${CO_POINTS_MAX>0?`<div class="w-co__row"><span>装备积分抵扣</span><span class="w-co__pts"><input id="coPtsInp" type="number" min="0" max="${CO_POINTS_MAX}" value="${CO_POINTS}" inputmode="numeric" oninput="coOnPoints()" aria-label="使用装备积分"><b id="coPtsRow">-${money(c.ptsCut)}</b><em>可用 ${CO_POINTS_MAX} 分 · 平台装备积分 100 分抵 ¥1</em></span></div>`:''}
+      ${coGearPointsRow(c)}
       ${(CO_VOUCHERS||[]).length?`<div class="w-co__row"><span>福利券</span><span class="w-co__pts"><select class="w-co__sel" id="coVsel" onchange="coOnVoucher()">${vouOpts}</select>${CO_VOUCHER?`<b id="coVRow">-${money(c.vCut)}</b>`:''}</span></div>`:''}
       <div class="w-co__row w-co__row--free"><span>运费</span><b>平台包邮</b></div>
     </div>
@@ -1599,7 +1625,7 @@ function openMemberCard(){
 function openHelp(){
   const rows=[
     ['报名与名额','每位参加人占 1 个名额。付款人和参加人可以不同；身份证、紧急联系人等资料可支付后于「我的订单」补填，活动要求支付前补齐时会在提交时提示。'],
-    ['积分抵扣','活动积分与装备积分可在报名时勾选抵扣。上限由系统按活动规则和你的余额算好，你只需要选择用或不用，不需要自己填数字。'],
+    ['积分抵扣','活动可用本俱乐部活动积分抵扣，装备积分只能用于购买装备。上限由系统按活动规则和你的余额算好，你只需要选择用或不用，不需要自己填数字。'],
     ['退款规则','每个活动有自己的退款政策，详情页会列出出发前不同时段对应的退款比例。提交申请后按政策计算，积分与福利券按规则恢复。'],
     ['装备售后','装备订单的仅退款 / 退货退款 / 换货可在「我的订单 → 装备订单」发起，按页面指引填写退货物流即可。']
   ];
@@ -2338,19 +2364,15 @@ async function leaderRate(){
    现在按用户要求的 11 版块顺序，把它们各自独立成块；注意事项 / 免责声明用标准文案。 */
 function pointsPolicyHtml(a){
   const p=a.pointsPolicy||{};const e=p.effective||{};
-  if(!p.enabled&&!e.acceptClubPoints&&!e.earnClubPoints&&!e.acceptGearPoints)
-    return `<section class="w-block"><div class="w-block__head"><div><b>活动积分规则</b></div></div><div class="w-block__hint">本活动不参与积分体系；报名与装备消费均不产生积分，也不可使用积分抵扣。</div></section>`;
+  if(!p.enabled&&!e.acceptClubPoints&&!e.earnClubPoints)
+    return `<section class="w-block"><div class="w-block__head"><div><b>活动积分规则</b></div></div><div class="w-block__hint">本活动不参与积分体系；报名不产生活动积分，也不可使用积分抵扣。</div></section>`;
   const lines=[];
   lines.push(e.earnClubPoints?'报名并完成后，本次现金实付将按俱乐部规则累计活动积分。':'本活动报名不累计活动积分。');
   if(e.acceptClubPoints)lines.push('报名时可使用活动积分抵扣现金，单笔最多抵扣活动金额的'+Number(p.clubPointsMaxDiscountPercent||100)+'%。');
   else lines.push('本活动不可使用活动积分抵扣现金。');
-  if(e.acceptGearPoints){
-    /* 装备积分是总平台出资的补贴，不是俱乐部自己给的福利，所以文案只说
-       「平台给这个俱乐部设的比例」，不暴露套餐名 / 内部额度，
-       也不提「装备消费」这种容易误解成只能抵装备的说法。 */
-    const gpPct=Number(e.gearPointsRedeemPercent||0);
-    lines.push('装备积分（平台补贴）可在结算时抵扣报名费用：总平台已为本俱乐部设定单笔最多可抵订单金额的 '+gpPct+'%。');
-  }
+  /* 2026-12-02：装备积分只用于装备商城，活动详情不再介绍装备积分抵用。 */
+  lines.push(e.memberDiscountEnabled===false?'本活动不参与会员等级优惠。':'本活动参与会员等级优惠。');
+  lines.push(e.acceptVoucher===false?'本活动不接受优惠券。':'本活动可使用优惠券。');
   return `<section class="w-block"><div class="w-block__head"><div><b>活动积分规则</b></div></div><div class="w-policy">${lines.map(t=>`<p>${esc(t)}</p>`).join('')}</div></section>`;
 }
 function refundPolicyHtml(a){
@@ -2464,16 +2486,13 @@ function bookingHtml(a){
      早前这里是两个空的 number 输入框，等于把「我该抵多少」甩给顾客；更糟的是顾客乱填也看不出
      错在哪。数值一律来自同一套封顶规则，前端不自己算百分比 —— 否则会出现「页面说能抵 30、
      结账只抵 0」这种对不上的账。 */
-  /* 积分对顾客只是一件「这单能少付多少」的事。活动积分与装备积分在后端是两种不同资产、
-     成本归属也不同（一个俱乐部承担、一个平台补贴），但这两件事顾客都不需要知道 ——
-     他更不该为同一件事分别勾选两次。这里合并成一个开关：
-     勾上 = 两类各按系统算出的上限用满（最省），取消 = 都不用。
-     封顶依然全部来自后端 maxRedeemable，前端不自己算百分比，否则会出现
-     「页面说能抵 30、结账只抵 0」这种对不上的账。 */
+  /* 2026-12-02 用户规则：活动只能用俱乐部自己发行的活动积分抵扣，装备积分不再参与。
+     顾客只看到一个开关：勾上 = 用系统算出的上限（最省），取消 = 不用。
+     封顶全部来自后端 maxRedeemable，前端不自己算百分比。 */
   /* 2026-11-17 用户要求：报名卡里不再单列积分抵扣面板、也不再放「报名完成后累计积分」提示。
      积分开关只在下方订单摘要卡里出现一次。但 #clubUse/#gearUse/#pointsUseToggle/#pointsUseCap
      是报价与摘要开关共用的状态载体，仍由 pointPanel() 以隐藏形式注入，删掉会让开关失效。 */
-  const pointArea=(p.enabled&&(e.acceptClubPoints||e.acceptGearPoints))?pointPanel():'';
+  const pointArea=(p.enabled&&e.acceptClubPoints)?pointPanel():'';
   const benefitArea=`<div id="activityBenefitArea" style="margin-top:12px"></div>`;
   const pp=a.participantPolicy||{};
   const maxPax=Number(pp.maxParticipantsPerOrder||8);
@@ -2689,6 +2708,10 @@ function paxClearAllErrors(){
 }
 async function loadActivityVouchers(){
   if(!currentAct||!$('#activityBenefitArea'))return;
+  /* 2026-12-02 活动级券开关：关掉券的活动连「有几张可用」都不查，
+     免得顾客看到入口却发现不能用；后端同时硬忽略券码。 */
+  const pp=currentAct.pointsPolicy||{};
+  if(pp.acceptVoucher===false||pp.effective?.acceptVoucher===false){activityVouchers=[];$('#activityBenefitArea').innerHTML='';return}
   try{activityVouchers=await api(`/api/public/clubs/${CLUB}/vouchers?user_id=${USER}&kind=activity`
     +_vchScopeQS({activityId:currentAct&&currentAct.id}))}catch(e){activityVouchers=[]}
   const box=$('#activityBenefitArea');
@@ -2709,9 +2732,9 @@ function selectOcc(id,el){
   refreshQuote()
 }
 /* 积分状态载体（2026-11-17 用户要求去掉独立可见面板）：四个 id 保留，整块隐藏。
-   #clubUse/#gearUse 是报价与 checkout 的提交值，#pointsUseToggle 是订单摘要开关
+   #clubUse 是报价与 checkout 的提交值，#pointsUseToggle 是订单摘要开关
    togglePointsFromSummary() 翻转的对象，#pointsUseCap 供 syncPointConfirm 写文案。
-   删掉这些节点会同时弄坏摘要开关和积分抵扣，只能隐藏 UI、保留状态。 */
+   #gearUse 仅作为历史 DOM 契约保留，活动链路恒为 0、也不再提交给下单接口。 */
 function pointPanel(){
   return `<span id="pointsPanel" hidden aria-hidden="true">
     <input type="checkbox" id="pointsUseToggle" checked onchange="togglePoints(this.checked)">
@@ -2720,25 +2743,27 @@ function pointPanel(){
     <input type="hidden" id="gearUse" value="0">
   </span>`;
 }
-/* 两类积分共用一个开关：勾选 = 各用系统算出的上限，取消 = 都归零。
-   顾客不需要、也没机会填任何数字。 */
+/* 活动积分一个开关：勾选 = 用系统算出的上限，取消 = 归零。
+   顾客不需要、也没机会填任何数字；装备积分在活动里恒不生效。 */
 function togglePoints(on){
   const c=$('#clubUse'),g=$('#gearUse');if(!c||!g)return;
   c.value=on?String(Number(c.dataset.max||0)):'0';
-  g.value=on?String(Number(g.dataset.max||0)):'0';
+  g.value='0';
   refreshQuote();
 }
 /* 把 maxRedeemable 落到界面上，并回答一个「本单能不能收敛」的问题：
    返回 true 表示当前提交值与勾选状态不一致（已就地修正），调用方需要重算一次报价。
-   mx = 后端给的两类积分上限 {club:{points,cash,balance}, gear:{...}} ——
-   两类各自封顶的规则不同（一个受活动规则、一个受平台补贴额度），但顾客只看到一个合计。 */
+   mx = 后端给的积分上限 {club:{points,cash,balance,rate,limiter}, gear:{...}}；
+   活动侧只消费 club，gear 由后端恒置 0，前端也强制保持 0。 */
 function syncPointConfirm(mx){
   const cb=$('#pointsUseToggle'),capEl=$('#pointsUseCap'),c=$('#clubUse'),g=$('#gearUse');
   if(!cb||!capEl||!c||!g)return false;
-  const cm=(mx&&mx.club)||{},gm=(mx&&mx.gear)||{};
-  const cMax=Number(cm.points||0),gMax=Number(gm.points||0);
-  const cash=Number(cm.cash||0)+Number(gm.cash||0),pts=cMax+gMax;
-  c.dataset.max=String(cMax);g.dataset.max=String(gMax);
+  /* 2026-12-02：活动侧只看活动积分；后端 maxRedeemable.gear 已恒为 0，
+     这里也不再把它计入「本单可抵」，避免任何装备积分文案残留到报名页。 */
+  const cm=(mx&&mx.club)||{};
+  const cMax=Number(cm.points||0);
+  const cash=Number(cm.cash||0),pts=cMax;
+  c.dataset.max=String(cMax);g.dataset.max='0';g.value='0';
   cb.disabled=cash<=0;
   /* 抵不了要说清是谁的原因（2026-11-02 用户反馈）：后台关掉「允许活动积分抵现金」时
      说「本次活动不支持积分抵扣」并收起开关——别让顾客以为是自己的积分出了问题；
@@ -2748,19 +2773,19 @@ function syncPointConfirm(mx){
   if(cash>0){
     if(tg)tg.style.display='';
     /* 2026-11-05：比例由后端 maxRedeemable.club.rate 下发（会员等级可能不同），
-       页面不再暗示「100 分 = ¥1」。装备积分那一行仍是平台固定口径。 */
+       页面不再暗示「100 分 = ¥1」。 */
     const cr=Number(cm.rate||0)||100;
     capEl.innerHTML=`本单可抵 <b>${money(cash)}</b><i>用 ${pts} 积分</i><i>活动积分 ${cr} 分 = ¥1</i>`;
   }else{
     const clubOff=String(cm.limiter||'')==='off';
-    const anyEmpty=String(cm.limiter||'')==='empty'||String(gm.limiter||'')==='empty';
+    const anyEmpty=String(cm.limiter||'')==='empty';
     if(tg)tg.style.display=clubOff?'none':'';
     capEl.innerHTML=clubOff?'本次活动不支持积分抵扣':(anyEmpty?'当前积分不足':'当前没有可抵扣的积分。');
   }
-  const wc=cb.checked?String(cMax):'0',wg=cb.checked?String(gMax):'0';
+  const wc=cb.checked?String(cMax):'0';
   let drifted=false;
   if(String(c.value||'0')!==wc){c.value=wc;drifted=true}
-  if(String(g.value||'0')!==wg){g.value=wg;drifted=true}
+  if(String(g.value||'0')!=='0'){g.value='0';drifted=true}
   return drifted;
 }
 /* 活动团期区三行权益提示（2026-11-05 用户需求）：保障 / 优惠券 / 会员。
@@ -2799,6 +2824,7 @@ function paintActivityBenefits(q){
   const box=document.getElementById('activityBenefitArea');
   if(!box)return;
   const rows=[];
+  const pp=(q&&q.pointsPolicy)||{},memOn=pp.memberDiscountEnabled!==false,vchOn=pp.acceptVoucher!==false;
   const wan=Number(currentAct&&currentAct.insuranceCoverageWan||0);
   if(wan>0)rows.push(benefitRow('保障','专业户外运动保险 · 保额 '+wan+' 万',false));
   const mCut=Number(q&&q.memberDiscount||0),mRate=Number(q&&q.memberDiscountRate||0);
@@ -2807,15 +2833,15 @@ function paintActivityBenefits(q){
   if(campCut>0)rows.push(benefitRow('活动优惠',((q.campaignsApplied||[]).map(a=>a.title).filter(Boolean).join('、')||'营销活动')+' · 立省 '+money(campCut),true));
   const giftTxt=campaignGiftText(q&&q.campaignGifts);
   if(giftTxt)rows.push(benefitRow('本单赠品',giftTxt,true));
-  box.innerHTML=rows.join('')+'<div class="ben-row ben-row--hot" id="benCouponRow" style="display:none"></div>';
-  if(rows.length||true)loadCouponBenefit();
+  box.innerHTML=rows.join('')+(vchOn?'<div class="ben-row ben-row--hot" id="benCouponRow" style="display:none"></div>':'');
+  if(vchOn)loadCouponBenefit();
 }
 /* 订单摘要 v2：把「会员优惠 / 优惠券 / 积分抵扣」三块整合进同一张摘要卡。
    角标汇总已省总额与项数；每项一行、金额突出；券行整行可点开选券弹层、积分行带开关。
    所有金额仍来自后端 price-quote（q.*），前端不做任何自算；选券/积分仍复用原隐藏域与下拉。 */
 const qbIcon={member:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></svg>',coupon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4zM12 6v12" stroke-dasharray="2 2"/></svg>',points:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8L6.6 19.6l1-6L3.3 9.4l6-.9z"/></svg>'};
 function qbRow(icon,label,pill,sub,amt,extra){return `<div class="qb-deal${extra&&extra.cls?' '+extra.cls:''}"${extra&&extra.attr?extra.attr:''}><span class="qb-deal__ic">${icon}</span><span class="qb-deal__body"><span class="qb-deal__t">${label}${pill?`<em class="qb-pill qb-pill--${extra&&extra.pillTone||'auto'}">${esc(pill)}</em>`:''}</span>${sub?`<span class="qb-deal__sub">${esc(sub)}</span>`:''}</span><span class="qb-deal__right"><b class="qb-deal__amt">${amt>0?'- '+money(amt):'¥0'}</b>${extra&&extra.action?`<span class="qb-deal__act">${extra.action}</span>`:''}</span></div>`}
-async function refreshQuote(depth=0){if(!currentAct||!currentOcc||!$('#quoteBox'))return;let cp=Number($('#clubUse')?.value||0),gp=Number($('#gearUse')?.value||0),voucher=$('#benefitUse')?.value||'';
+async function refreshQuote(depth=0){if(!currentAct||!currentOcc||!$('#quoteBox'))return;let cp=Number($('#clubUse')?.value||0),voucher=$('#benefitUse')?.value||'';
 /* 成本闸门（2026-10-06）：没有对外售价的活动（priceFrom='pending'，老活动的团期价往往是
    成本表推出来的内部单价）根本不该报价。这里直接短路：不去打必然 409 的请求，也绝不
    让「1 人 × ¥3,806.55」这种成本价出现在订单摘要里。报名按钮同时置灰。 */
@@ -2824,21 +2850,22 @@ if(currentAct.priceFrom==='pending'||Number(currentAct.price||0)<=0){
   const hint=$('#payHint');if(hint)hint.textContent='价格待定';
   const btn=document.querySelector('#bookBtn,.book-btn,[data-book]');if(btn){btn.disabled=true;btn.setAttribute('aria-disabled','true')}
   return}
-try{let q=await api(`/api/public/activities/${currentAct.id}/price-quote?occurrence_id=${currentOcc.id}&packageId=${currentPkg||0}&user_id=${USER}&club_points=${cp}&gear_points=${gp}&voucher_codes=${encodeURIComponent(voucher)}&participant_count=${bookingParticipants.length}`);/* 换团期/改人数/刚勾上都会让上限变化，这里把提交值收敛回系统算出的上限，
+try{let q=await api(`/api/public/activities/${currentAct.id}/price-quote?occurrence_id=${currentOcc.id}&packageId=${currentPkg||0}&user_id=${USER}&club_points=${cp}&voucher_codes=${encodeURIComponent(voucher)}&participant_count=${bookingParticipants.length}`);/* 换团期/改人数/刚勾上都会让上限变化，这里把提交值收敛回系统算出的上限，
    否则会出现「界面写着最多抵 ¥30、实际却按 0 抵扣下单」。depth 只是防呆上限，正常一到两次就稳定。 */let drifted=false;if(q.maxRedeemable)drifted=syncPointConfirm(q.maxRedeemable)/* v2 订单摘要：角标 + 三块优惠整合 + 需支付。
    减项只在真的减了钱时才显示金额，零减项明确写 ¥0 让人看清「这一项这次没用上」。 */
-const ptCut=Number(q.clubPointDiscount||0)+Number(q.platformPointSubsidy||0);
+const ptCut=Number(q.clubPointDiscount||0);
 const mCut=Number(q.memberDiscount||0);
+const _pp=q.pointsPolicy||{},memOn=_pp.memberDiscountEnabled!==false,vchOn=_pp.acceptVoucher!==false;
 const vApplied=q.benefits?.applied||[];const vCut=vApplied.reduce((s,v)=>s+Number(v.cashValue||0),0);
 const campApplied=q.campaignsApplied||[];const campCut=Number(q.campaignDiscount||0)||campApplied.reduce((s,v)=>s+Number(v.amount||0),0);
 const saved=mCut+ptCut+vCut+campCut;
 let cnt=0;if(mCut>0)cnt++;if(ptCut>0)cnt++;if(vCut>0)cnt++;if(campCut>0)cnt++;
 let lines=`<div class="qb-hd"><span>订单摘要</span><span class="qb-save">已省 <b>${money(saved)}</b> · 共 ${cnt} 项</span></div>`;
 lines+=`<div class="qb-line"><span>活动费用（${q.participantCount} 人 × ${money(q.unitPrice)}）</span><span>${money(q.original)}</span></div>`;
-lines+=qbRow(qbIcon.member,'会员优惠',mCut>0?`${Number(q.memberDiscountRate||0)?Number(q.memberDiscountRate)/10+' 折':''}自动享`:'未享会员价',mCut>0?'无需操作，下单自动抵扣':'当前无会员折扣',mCut,{pillTone:'auto'});
+lines+=qbRow(qbIcon.member,'会员优惠',!memOn?'本场不参与':(mCut>0?`${Number(q.memberDiscountRate||0)?Number(q.memberDiscountRate)/10+' 折':''}自动享`:'未享会员价'),!memOn?'本场活动不参与会员优惠':(mCut>0?'无需操作，下单自动抵扣':'当前无会员折扣'),mCut,{pillTone:'auto'});
 const vSel=$('#benefitUse');const vLabel=vSel&&vSel.selectedIndex>0?vSel.options[vSel.selectedIndex].text:(vApplied[0]?.title||'');
-lines+=qbRow(qbIcon.coupon,'优惠券',vCut>0?'已选 1 张':(activityVouchers&&activityVouchers.length?activityVouchers.length+' 张可用':'暂无可用'),vLabel||'点击选择优惠券',vCut,{cls:'qb-deal--tap',pillTone:'coupon',attr:' onclick="openVoucherSheet()"',action:'选择 ›'});
-const ptOn=ptCut>0;lines+=qbRow(qbIcon.points,'积分抵扣',ptOn?'已抵用':(Number(q.maxRedeemable?.club?.cash||0)+Number(q.maxRedeemable?.gear?.cash||0)>0?'可抵扣':'暂不可用'),ptOn?'本单已自动抵用':(Number(q.maxRedeemable?.club?.cash||0)+Number(q.maxRedeemable?.gear?.cash||0)>0?'本单可抵，点右侧开启':'当前无可用积分'),ptCut,{pillTone:'points',action:`<span class="qb-sw${$('#pointsUseToggle')?.checked?' on':''}" id="qbPointSw" onclick="event.stopPropagation();togglePointsFromSummary()"><i></i></span>`});
+lines+=qbRow(qbIcon.coupon,'优惠券',!vchOn?'本场不可用':(vCut>0?'已选 1 张':(activityVouchers&&activityVouchers.length?activityVouchers.length+' 张可用':'暂无可用')),!vchOn?'本场活动不接受优惠券':(vLabel||'点击选择优惠券'),vCut,vchOn?{cls:'qb-deal--tap',pillTone:'coupon',attr:' onclick="openVoucherSheet()"',action:'选择 ›'}:{pillTone:'coupon'});
+const ptOn=ptCut>0;lines+=qbRow(qbIcon.points,'积分抵扣',ptOn?'已抵用':(Number(q.maxRedeemable?.club?.cash||0)>0?'可抵扣':'暂不可用'),ptOn?'本单已自动抵用':(Number(q.maxRedeemable?.club?.cash||0)>0?'本单可抵，点右侧开启':'当前无可用积分'),ptCut,{pillTone:'points',action:`<span class="qb-sw${$('#pointsUseToggle')?.checked?' on':''}" id="qbPointSw" onclick="event.stopPropagation();togglePointsFromSummary()"><i></i></span>`});
 if(campCut>0)lines+=`<div class="qb-line"><span>活动优惠${campApplied.length?' · '+esc((campApplied.map(a=>a.title).filter(Boolean).join('、'))||'营销活动'):''}</span><span class="is-cut">- ${money(campCut)}</span></div>`;
 const giftTxt=campaignGiftText(q.campaignGifts);if(giftTxt)lines+=`<div class="qb-line"><span>本单预计获得</span><span class="is-gift">${esc(giftTxt)}</span></div>`;
 lines+=`<div class="qb-line qb-total"><span>需支付</span><span>${money(q.payable)}</span></div>`;/* await 期间详情页可能已被「返回活动」清空（backList 会置空 currentAct/currentOcc），
@@ -2860,10 +2887,10 @@ async function openVoucherSheet(){if(!activityVouchers||!activityVouchers.length
 function togglePointsFromSummary(){const t=$('#pointsUseToggle');if(!t||t.disabled){toast('当前没有可抵扣的积分');return}t.checked=!t.checked;togglePoints(t.checked)}
 /* 价格待定的活动连下单接口也不放行（后端与price-quote 同口径），前端先给一句能行动的话，
    而不是把409 的技术文案甩给顾客。 */
-async function signupNow(){if(!currentAct||!currentOcc){showAlert({title:'请选择团期',message:'当前没有可报名的团期，请稍后再试或联系俱乐部。'});return}if(currentAct.priceFrom==='pending'||Number(currentAct.price||0)<=0){showAlert({title:'价格待定',message:'这场活动还没有对外价格，请联系俱乐部咨询报名与报价。'});return}let cp=Number($('#clubUse')?.value||0),gp=Number($('#gearUse')?.value||0),voucher=$('#benefitUse')?.value||'';try{let d=await api(`/api/public/activities/${currentAct.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:PAYER_NAME,phone:PAYER_PHONE,occurrenceId:currentOcc.id,packageId:currentPkg||0,clubPoints:cp,gearPoints:gp,voucherCodes:voucher?[voucher]:[],participants:bookingParticipants})});let paid=await payCheckout(d);if(!paid)return;await showAlert({title:'报名成功',message:`${paid.participantCount||bookingParticipants.length} 人\n实际支付 ${money(paid.cashPaid)}\n本次获得 ${paid.clubPointsEarned} 活动积分${paid.clubBenefitDiscount?`\n俱乐部福利抵扣 ${money(paid.clubBenefitDiscount)}`:''}${paid.platformBenefitSubsidy?`\n平台福利补贴 ${money(paid.platformBenefitSubsidy)}`:''}${Number(d.campaignDiscount||0)>0?`\n活动优惠已减 ${money(d.campaignDiscount)}`:''}${(typeof campaignGiftText==='function'&&campaignGiftText(d.campaignGifts))?`\n🎁 本单获得：${campaignGiftText(d.campaignGifts)}（成交后自动到账）`:''}${(paid.couponGifts&&paid.couponGifts.length)?`\n🎁 消费送券：${paid.couponGifts.map(g=>g.title).join('、')} 已到券包`:''}`});await loadWallet();openAct(currentAct.id)}catch(e){showAlert({title:'操作失败',message:e.message})}}
+async function signupNow(){if(!currentAct||!currentOcc){showAlert({title:'请选择团期',message:'当前没有可报名的团期，请稍后再试或联系俱乐部。'});return}if(currentAct.priceFrom==='pending'||Number(currentAct.price||0)<=0){showAlert({title:'价格待定',message:'这场活动还没有对外价格，请联系俱乐部咨询报名与报价。'});return}let cp=Number($('#clubUse')?.value||0),voucher=$('#benefitUse')?.value||'';try{let d=await api(`/api/public/activities/${currentAct.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:PAYER_NAME,phone:PAYER_PHONE,occurrenceId:currentOcc.id,packageId:currentPkg||0,clubPoints:cp,voucherCodes:voucher?[voucher]:[],participants:bookingParticipants})});let paid=await payCheckout(d);if(!paid)return;await showAlert({title:'报名成功',message:`${paid.participantCount||bookingParticipants.length} 人\n实际支付 ${money(paid.cashPaid)}\n本次获得 ${paid.clubPointsEarned} 活动积分${paid.clubBenefitDiscount?`\n俱乐部福利抵扣 ${money(paid.clubBenefitDiscount)}`:''}${paid.platformBenefitSubsidy?`\n平台福利补贴 ${money(paid.platformBenefitSubsidy)}`:''}${Number(d.campaignDiscount||0)>0?`\n活动优惠已减 ${money(d.campaignDiscount)}`:''}${(typeof campaignGiftText==='function'&&campaignGiftText(d.campaignGifts))?`\n🎁 本单获得：${campaignGiftText(d.campaignGifts)}（成交后自动到账）`:''}${(paid.couponGifts&&paid.couponGifts.length)?`\n🎁 消费送券：${paid.couponGifts.map(g=>g.title).join('、')} 已到券包`:''}`});await loadWallet();openAct(currentAct.id)}catch(e){showAlert({title:'操作失败',message:e.message})}}
 async function waitForCheckoutPaid(checkoutId,attempts=45){for(let i=0;i<attempts;i++){await new Promise(r=>setTimeout(r,2000));let x=await api(`/api/public/checkouts/${checkoutId}`);if(x.status==='paid'||x.payment_status==='succeeded')return x.result||x;if(x.payment_status==='failed')throw new Error('支付失败，可重新发起支付')}throw new Error('支付状态仍在处理中，请稍后到“我的订单”查看')}
 async function payCheckout(checkout){let p=await api(`/api/public/checkouts/${checkout.checkoutId}/pay`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({simulateSuccess:!Boolean(clubosCookie('clubos_csrf')),returnUrl:location.href})});if(p.paymentStatus==='succeeded')return p.result;let a=p.paymentAction||{};if(a.type==='redirect'&&a.url){location.href=a.url;return null}if(a.type==='jsapi'&&a.params){if(window.WeixinJSBridge){await new Promise((resolve,reject)=>WeixinJSBridge.invoke('getBrandWCPayRequest',a.params,r=>String(r.err_msg||'').includes(':ok')?resolve(r):reject(new Error(r.err_msg||'微信支付未完成'))));return await waitForCheckoutPaid(checkout.checkoutId)}showAlert({title:'无法唤起微信支付',message:'当前页面不在微信 JSAPI 环境，请在微信内打开'});return null}if(a.type==='qrcode'&&a.url){await showAlert({title:'请扫码完成支付',message:'微信 Native 支付 code_url：'+a.url,wide:true});return await waitForCheckoutPaid(checkout.checkoutId,15)}return null}
-async function signupNow(){if(!currentAct||!currentOcc){showAlert({title:'请选择团期',message:'当前没有可报名的团期，请稍后再试或联系俱乐部。'});return}let cp=Number($('#clubUse')?.value||0),gp=Number($('#gearUse')?.value||0),voucher=$('#benefitUse')?.value||'';try{let d=await api(`/api/public/activities/${currentAct.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:PAYER_NAME,phone:PAYER_PHONE,occurrenceId:currentOcc.id,packageId:currentPkg||0,clubPoints:cp,gearPoints:gp,voucherCodes:voucher?[voucher]:[],participants:bookingParticipants})});let paid=await payCheckout(d);if(!paid)return;await showAlert({title:'报名成功',message:`${paid.participantCount||bookingParticipants.length} 人\n实际支付 ${money(paid.cashPaid)}\n本次获得 ${paid.clubPointsEarned} 活动积分${paid.clubBenefitDiscount?`\n俱乐部福利抵扣 ${money(paid.clubBenefitDiscount)}`:''}${paid.platformBenefitSubsidy?`\n平台福利补贴 ${money(paid.platformBenefitSubsidy)}`:''}${Number(d.campaignDiscount||0)>0?`\n活动优惠已减 ${money(d.campaignDiscount)}`:''}${(typeof campaignGiftText==='function'&&campaignGiftText(d.campaignGifts))?`\n🎁 本单获得：${campaignGiftText(d.campaignGifts)}（成交后自动到账）`:''}${(paid.couponGifts&&paid.couponGifts.length)?`\n🎁 消费送券：${paid.couponGifts.map(g=>g.title).join('、')} 已到券包`:''}`});await loadWallet();openAct(currentAct.id)}catch(e){showAlert({title:'操作失败',message:e.message})}}
+async function signupNow(){if(!currentAct||!currentOcc){showAlert({title:'请选择团期',message:'当前没有可报名的团期，请稍后再试或联系俱乐部。'});return}let cp=Number($('#clubUse')?.value||0),voucher=$('#benefitUse')?.value||'';try{let d=await api(`/api/public/activities/${currentAct.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:PAYER_NAME,phone:PAYER_PHONE,occurrenceId:currentOcc.id,packageId:currentPkg||0,clubPoints:cp,voucherCodes:voucher?[voucher]:[],participants:bookingParticipants})});let paid=await payCheckout(d);if(!paid)return;await showAlert({title:'报名成功',message:`${paid.participantCount||bookingParticipants.length} 人\n实际支付 ${money(paid.cashPaid)}\n本次获得 ${paid.clubPointsEarned} 活动积分${paid.clubBenefitDiscount?`\n俱乐部福利抵扣 ${money(paid.clubBenefitDiscount)}`:''}${paid.platformBenefitSubsidy?`\n平台福利补贴 ${money(paid.platformBenefitSubsidy)}`:''}${Number(d.campaignDiscount||0)>0?`\n活动优惠已减 ${money(d.campaignDiscount)}`:''}${(typeof campaignGiftText==='function'&&campaignGiftText(d.campaignGifts))?`\n🎁 本单获得：${campaignGiftText(d.campaignGifts)}（成交后自动到账）`:''}${(paid.couponGifts&&paid.couponGifts.length)?`\n🎁 消费送券：${paid.couponGifts.map(g=>g.title).join('、')} 已到券包`:''}`});await loadWallet();openAct(currentAct.id)}catch(e){showAlert({title:'操作失败',message:e.message})}}
 async function buy(pid){if(typeof openProductFromPacking==='function')return openProductFromPacking(pid);toast('商品详情暂不可用')}
 /* 「户外能力」页。后端没有任何 skill / ability / rating 表，所以这里不编造能力值，
    只用该用户在俱乐部的真实记录：报名过的活动 + 买过的装备。

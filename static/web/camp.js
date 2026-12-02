@@ -999,7 +999,7 @@ function _amountRows(q){
   const rows=[['商品金额','¥'+_money(q.goodsAmount)]];
   if(Number(q.memberDiscount)>0)rows.push(['会员折扣'+(q.memberLevel?'（'+esc(q.memberLevel)+'）':''),'− ¥'+_money(q.memberDiscount)]);
   if(Number(q.clubPointDiscount)>0)rows.push(['活动积分抵扣','− ¥'+_money(q.clubPointDiscount)]);
-  if(Number(q.gearPointDiscount)>0)rows.push(['装备积分抵扣','− ¥'+_money(q.gearPointDiscount)]);
+  /* 2026-12-02：装备积分只用于装备商城，营地产品不再出现装备积分抵扣行。 */
   if(Number(q.voucherDiscount)>0)rows.push(['优惠券','− ¥'+_money(q.voucherDiscount)]);
   if(Number(q.depositAmount)>0)rows.push(['押金（离营退还，不参与折扣）','+ ¥'+_money(q.depositAmount)]);
   return rows.map(r=>'<div class="cp-sum__row"><span>'+r[0]+'</span><b>'+r[1]+'</b></div>').join('');

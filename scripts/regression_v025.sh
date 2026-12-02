@@ -18,6 +18,10 @@ python tests/points_max_redeemable_smoke.py
 # 积分现金换算比例（X 积分 = ¥1）：等级 > 俱乐部 > 平台的优先级、先换算再按 % 抵的
 # 现金闸门不变、报价与下单同源、装备积分不受影响、老库缺列回退。自带临时库隔离。
 python tests/points_redeem_rate_smoke.py
+# 2026-12-02 资产边界：装备积分只买装备（比例仍由总平台按俱乐部设定），
+# 活动/营地只用俱乐部活动积分；活动级会员优惠 / 优惠券开关报价与下单同判据。
+# 自带临时库隔离。
+python tests/gear_points_split_smoke.py
 
 # 未计费失败用量记录清理：只删 status=error 且 credits_charged=0 的本俱乐部记录，
 # 成功/已扣费/pending 一律不动（计费审计链完整），并守住 club.js 版本号。自带临时库隔离。

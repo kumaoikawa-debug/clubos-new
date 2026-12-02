@@ -235,7 +235,7 @@ async function monthlyRoll(){let r=await api('/api/platform/ai-credit/monthly-ro
 async function editTopupPackage(){const v=await showForm({title:'编辑充值包',submitText:'保存充值包',fields:[{name:'code',label:'充值包 code（已有 code 会更新）',value:'T1000',required:true},{name:'name',label:'充值包名称',value:'1,000 积分'},{name:'amount',label:'售价（元）',type:'number',value:99,min:0},{name:'credits',label:'积分数量',type:'number',value:1000,min:0}]});if(!v||!String(v.code).trim())return;await api('/api/platform/ai-credit/topup-packages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:String(v.code).trim(),name:v.name||String(v.code).trim(),amount:Number(v.amount||0),credits:Number(v.credits||0),status:'active'})});toast('充值包已保存');loadCredits()}
 async function editTaskPricing(){let p=await api('/api/platform/ai-credit/task-pricing');const keys=Object.keys(p);const v=await showForm({title:'任务计费',desc:'设置每类任务每次消耗的积分。',submitText:'保存计费',fields:keys.map(k=>({name:k,label:(TASK_CN[k]||k)+' 每次消耗积分',type:'number',value:Number(p[k]),min:0}))});if(!v)return;const body={};for(const k of keys)body[k]=Number(v[k]||0);await api('/api/platform/ai-credit/task-pricing',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});toast('任务计费已更新');loadCredits()}
 async function loadPointPolicy(){try{skel('#platformPointPolicy',2);skel('#gearPolicyTable',4);let d=await api('/api/platform/points-policy');
-$('#platformPointPolicy').innerHTML=`<label style="display:flex;align-items:center;gap:10px"><input id="platformGearActivity" type="checkbox" ${d.gearPointsActivityRedeemEnabled?'checked':''}> <strong>允许 Gear Points 用于活动报名抵扣</strong></label><button class="btn secondary" style="margin-top:12px" onclick="savePointPolicy()">保存平台规则</button>`;
+$('#platformPointPolicy').innerHTML=`<label style="display:flex;align-items:center;gap:10px"><input id="platformGearActivity" type="checkbox" ${d.gearPointsActivityRedeemEnabled?'checked':''}> <strong>允许装备积分用于装备购买抵扣</strong></label><div class="sub" style="margin-top:8px">2026-12-02 起装备积分只用于购买装备，不参与活动与营地产品抵扣。下表比例即「单笔订单最多可抵订单金额的百分之几」。</div><button class="btn secondary" style="margin-top:12px" onclick="savePointPolicy()">保存平台规则</button>`;
 const rows=d.clubs||[];
 /* 表格列：俱乐部 / 套餐 / 是否可抵 / 生效比例 / 生效状态 / 操作 ——
    「是否可抵」与「生效比例」分开，是为了让「不可抵」和「0%」在视觉上不混淆：
@@ -254,7 +254,7 @@ $('#gearPolicyTable').innerHTML=rows.map(x=>{
   </tr>`;
 }).join('')||'<tr><td colspan="6"><div class="empty">还没有俱乐部</div></td></tr>';
 }catch(e){loaderError('#platformPointPolicy',e,'loadPointPolicy 加载失败');loaderError('#gearPolicyTable',e,'loadPointPolicy 加载失败')}}
-async function savePointPolicy(){let enabled=$('#platformGearActivity').checked;await api('/api/platform/points-policy',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({gearPointsActivityRedeemEnabled:enabled})});toast('平台 Gear Points 活动补贴规则已保存');loadPointPolicy()}
+async function savePointPolicy(){let enabled=$('#platformGearActivity').checked;await api('/api/platform/points-policy',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({gearPointsActivityRedeemEnabled:enabled})});toast('平台装备购买抵用规则已保存');loadPointPolicy()}
 /* 按俱乐部设定装备积分抵用比例。套餐自带比例是权益上限，
    这里只能在这个额度内分配 —— 超过会被自动夹到套餐上限（后端 min 处理）。 */
 async function setClubGearPercent(clubId,current,planPercent){

@@ -56,10 +56,12 @@ assert club_v['voucherCode'] not in {x['voucher_code'] for x in gv}
 vcodes=f"{club_v['voucherCode']},{pa_v['voucherCode']}"
 q=ok('get',f"/api/public/activities/{activity['id']}/price-quote?occurrence_id={occ['id']}&user_id=1&club_points=100&gear_points=100&voucher_codes={vcodes}").json()
 assert round(q['clubPointDiscount'],2)==1.00,q
-assert round(q['platformPointSubsidy'],2)==1.00,q
+# 2026-12-02：装备积分不再参与活动报名；平台券仍照常补贴 30 元。
+assert round(q['platformPointSubsidy'],2)==0.00,q
+assert q['gearPointsUsed']==0 and q['maxRedeemable']['gear']['allowed'] is False,q
 assert round(q['benefits']['clubDiscount'],2)==20.00,q
 assert round(q['benefits']['platformSubsidy'],2)==30.00,q
-assert round(q['payable'],2)==446.00,q
+assert round(q['payable'],2)==447.00,q
 
 # 3) Checkout holds vouchers; cancellation releases them.
 co=ok('post',f"/api/public/activities/{activity['id']}/checkout",json={
@@ -79,7 +81,7 @@ co2=ok('post',f"/api/public/activities/{activity['id']}/checkout",json={
     'voucherCodes':[club_v['voucherCode'],pa_v['voucherCode']]
 }).json()
 paid=ok('post',f"/api/public/checkouts/{co2['checkoutId']}/confirm",json={'commerceOrderId':'ord_v09_activity'}).json()
-assert round(paid['cashPaid'],2)==446 and round(paid['clubBenefitDiscount'],2)==20 and round(paid['platformBenefitSubsidy'],2)==30
+assert round(paid['cashPaid'],2)==447 and round(paid['clubBenefitDiscount'],2)==20 and round(paid['platformBenefitSubsidy'],2)==30
 rid=paid['registrationId']
 mc=ok('get','/api/public/clubs/1/member-center?user_id=1').json()
 used={x['voucher_code']:x['status'] for x in mc['redemptions']}

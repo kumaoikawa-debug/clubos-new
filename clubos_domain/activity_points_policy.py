@@ -34,6 +34,10 @@ class ActivityPointsPolicy:
     #: 活动级装备积分抵扣金额上限 —— 同上，不再参与判定（保留兼容）。
     gear_points_max_discount_amount: float | None = None
     club_points_earn_rate_override: float | None = None
+    #: 2026-12-02 活动级营销开关：是否接受优惠券、是否参与会员等级折扣。
+    #: 默认 True 保持存量行为；利润薄的活动可单独 opt-out。
+    accept_voucher: bool = True
+    member_discount_enabled: bool = True
     platform_gear_points_allowed: bool = True
     #: 总平台解析出的装备积分规则（资格 + 生效比例）。由调用方注入。
     gear_points_policy: GearPointsPolicy = GearPointsPolicy()
@@ -44,19 +48,22 @@ class ActivityPointsPolicy:
 
     @property
     def effective_accept_gear_points(self) -> bool:
-        """装备积分能否用于本场活动。
+        """装备积分能否用于本场活动 —— 2026-12-02 起恒为 False。
 
-        只看两件事：活动整体是否参与积分（enabled）、以及总平台给这个俱乐部的规则。
-        活动自己那份 accept_gear_points 开关不再有话语权。
+        用户明确的业务规则：装备积分只能用于购买装备，不参与活动 / 营地等
+        SaaS 用户自有产品的积分抵扣。「总平台按俱乐部设比例」的机制保留在
+        GearPointsPolicyService，但只作用于装备商城（create_gear_intent）；
+        活动 / 营地报价与下单链路一律不接受装备积分。
+
+        保留本属性（而不是删掉各调用点）是为了让报价 / 下单 / 退款分摊 /
+        营地复用仍走同一个判定出口，不会出现「有的地方还能抵」的漂移。
         """
-        return bool(self.enabled and self.platform_gear_points_allowed and self.gear_points_policy.allowed)
+        return False
 
     @property
     def effective_gear_points_percent(self) -> float:
-        """本场活动装备积分最多能抵订单金额的百分之几（0 = 不可抵）。"""
-        if not self.effective_accept_gear_points:
-            return 0.0
-        return max(0.0, min(100.0, float(self.gear_points_policy.redeem_percent)))
+        """本场活动装备积分最多能抵订单金额的百分之几 —— 恒为 0。"""
+        return 0.0
 
     @property
     def effective_earn_club_points(self) -> bool:
@@ -72,23 +79,28 @@ class ActivityPointsPolicy:
             "acceptGearPoints": self.accept_gear_points,
             "gearPointsMaxDiscountAmount": self.gear_points_max_discount_amount,
             "clubPointsEarnRateOverride": self.club_points_earn_rate_override,
+            "acceptVoucher": self.accept_voucher,
+            "memberDiscountEnabled": self.member_discount_enabled,
             "platformGearPointsAllowed": self.platform_gear_points_allowed,
             # 装备积分规则全部来自总平台：C 端与俱乐部端都据此展示，不再由活动自己声明。
             "gearPointsRule": {
-                "allowed": bool(gp.allowed),
-                "redeemPercent": round(self.effective_gear_points_percent, 4),
+                # 平台规则仍下发供后台核对，但活动侧恒不生效（装备积分只买装备）。
+                "allowed": False,
+                "redeemPercent": 0.0,
                 "planCode": gp.plan_code,
                 "planName": gp.plan_name,
                 "planPercent": round(gp.plan_percent, 4),
                 "hasClubOverride": bool(gp.has_club_override),
                 "clubPercent": round(gp.club_percent, 4),
-                "reason": gp.reason,
+                "reason": "装备积分仅可用于装备商城购买，不参与活动报名抵扣",
             },
             "effective": {
                 "earnClubPoints": self.effective_earn_club_points,
                 "acceptClubPoints": self.effective_accept_club_points,
                 "acceptGearPoints": self.effective_accept_gear_points,
                 "gearPointsRedeemPercent": round(self.effective_gear_points_percent, 4),
+                "acceptVoucher": self.accept_voucher,
+                "memberDiscountEnabled": self.member_discount_enabled,
             },
         }
 
@@ -123,6 +135,9 @@ class ActivityPointsPolicyService:
             accept_gear_points=_bool(activity.get("accept_gear_points"), True),
             gear_points_max_discount_amount=(None if activity.get("gear_points_max_discount_amount") is None else max(0.0, _num(activity.get("gear_points_max_discount_amount"), 0.0))),
             club_points_earn_rate_override=(None if activity.get("club_points_earn_rate_override") is None else max(0.0, _num(activity.get("club_points_earn_rate_override"), 0.0))),
+            # 缺省为 True：老库行没有这两列时也按存量行为（接受券 + 参与会员优惠）。
+            accept_voucher=_bool(activity.get("accept_voucher"), True),
+            member_discount_enabled=_bool(activity.get("member_discount_enabled"), True),
             platform_gear_points_allowed=self.platform_gear_allowed(),
             gear_points_policy=gear_points_policy or GearPointsPolicy(
                 allowed=False, reason="未解析总平台的装备积分规则"),
@@ -145,6 +160,9 @@ class ActivityPointsPolicyService:
                 if "clubPointsEarnRateOverride" not in payload
                 else (None if payload.get("clubPointsEarnRateOverride") in (None, "") else max(0.0, _num(payload.get("clubPointsEarnRateOverride"), 0.0)))
             ),
+            # 前端「积分规则」面板一并保存这两个开关；缺失键则跟随 DB 现值。
+            accept_voucher=_bool(payload.get("acceptVoucher"), base.accept_voucher),
+            member_discount_enabled=_bool(payload.get("memberDiscountEnabled"), base.member_discount_enabled),
             platform_gear_points_allowed=self.platform_gear_allowed(),
             gear_points_policy=base.gear_points_policy,
         )
@@ -156,6 +174,7 @@ class ActivityPointsPolicyService:
                points_enabled=?, earn_club_points=?, accept_club_points=?,
                club_points_max_discount_percent=?, accept_gear_points=?,
                gear_points_max_discount_amount=?, club_points_earn_rate_override=?,
+               accept_voucher=?, member_discount_enabled=?,
                updated_at=CURRENT_TIMESTAMP
                WHERE id=? AND club_id=?''',
             (
@@ -166,6 +185,8 @@ class ActivityPointsPolicyService:
                 1 if policy.accept_gear_points else 0,
                 policy.gear_points_max_discount_amount,
                 policy.club_points_earn_rate_override,
+                1 if policy.accept_voucher else 0,
+                1 if policy.member_discount_enabled else 0,
                 activity_id,
                 club_id,
             ),

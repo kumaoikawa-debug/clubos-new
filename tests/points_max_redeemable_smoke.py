@@ -123,17 +123,17 @@ check('cashFromPoints = 两侧折扣之和',
 print('\n== 3. 政策上限 < 余额时，上限必须来自政策而不是余额 ==')
 set_balance(club=99999, gear=99999)          # 钱足够多 → 封顶只能来自策略
 set_policy(percent=1)
-# 装备积分上限现在由**总平台按俱乐部设定的比例**决定（2026-10-24）：
-# 比例口径＝订单金额的 %，活动自己那份开关/金额上限不再参与判定。
-set_platform_gear_percent(1)                 # 1% → 498 × 1% ≈ ¥4.98
+# 2026-12-02：总平台按俱乐部设定的比例只作用于装备商城；活动侧装备积分恒不可用。
+set_platform_gear_percent(1)                 # 装备商城 1%；活动侧仍为 0
 q1 = quote(club_points=0, gear_points=0)
 m1 = q1['maxRedeemable']
 check('活动积分上限 = 金额 × 1%（而非 99999 余额）',
       m1['club']['limiter'] == 'policy' and abs(m1['club']['points'] - int(PRICE * 0.01 * 100)) <= 1,
       f"上限 {m1['club']['points']} 期望≈{int(PRICE * 0.01 * 100)}")
-check('装备积分上限 = 订单金额 × 平台设定比例（而非 99999 余额）',
-      m1['gear']['limiter'] == 'policy' and abs(m1['gear']['cash'] - PRICE * 0.01) < 0.02,
-      f"上限 ¥{m1['gear']['cash']} 期望≈¥{PRICE * 0.01:.2f}")
+check('活动侧装备积分上限恒 off/0（平台 1% 只给装备商城）',
+      m1['gear']['limiter'] == 'off' and m1['gear']['allowed'] is False
+      and float(m1['gear']['cash']) == 0,
+      m1['gear'])
 check('上限严格小于余额 → 不可能把 99999 全抵掉',
       m1['club']['points'] < 99999 and m1['gear']['points'] < 99999)
 
@@ -148,14 +148,14 @@ check('即使强行请求也不产生活动积分折扣',
       quote(club_points=10 ** 9)['clubPointsUsed'] == 0)
 set_policy(accept_club=True)
 
-print('\n== 5. 装备积分在「扣除活动积分后的剩余额」上封顶 ==')
+print('\n== 5. 活动积分吃满全额，装备侧仍恒 0 ==')
 set_balance(club=99999, gear=99999)
 set_policy(percent=100)                         # 活动积分可抵全额
-set_platform_gear_percent(100)                  # 装备积分比例 100% → 远超订单金额的需求
+set_platform_gear_percent(100)                  # 装备商城 100%，但活动侧不受影响
 q3 = quote(club_points=10 ** 9, gear_points=10 ** 9)
 m3 = q3['maxRedeemable']
-check('活动积分吃满全额后，装备侧上限被剩余金额夹住',
-      abs(m3['club']['cash'] - PRICE) < 0.01 and abs(m3['gear']['cash']) < 0.01,
+check('活动积分吃满全额，装备侧上限仍为 0',
+      abs(m3['club']['cash'] - PRICE) < 0.01 and float(m3['gear']['cash']) == 0,
       f"club ¥{m3['club']['cash']} gear ¥{m3['gear']['cash']}")
 check('合计抵扣不超过订单金额', m3['cashFromPoints'] <= PRICE + 0.01, m3['cashFromPoints'])
 
@@ -177,25 +177,25 @@ if r.status_code == 200:
     o = r.json()
     check('实扣活动积分 = 报价上限', int(o['clubPointsUsed']) == int(m4['club']['points']),
           f"{o['clubPointsUsed']} vs {m4['club']['points']}")
-    check('实扣装备积分 = 报价上限', int(o['gearPointsUsed']) == int(m4['gear']['points']),
+    check('活动实扣装备积分 = 报价上限 0', int(o['gearPointsUsed']) == int(m4['gear']['points']) == 0,
           f"{o['gearPointsUsed']} vs {m4['gear']['points']}")
     check('实际需支付 = cashAfterPoints（顾客看到的就是要付的）',
           abs(float(o['payable']) - float(m4['cashAfterPoints'])) < 0.01,
           f"{o['payable']} vs {m4['cashAfterPoints']}")
 
-print('\n== 7. 活动级开关不再参与装备积分判定（准入权归总平台） ==')
+print('\n== 7. 活动级开关不参与装备积分判定：活动侧恒不可用 ==')
 set_balance(club=99999, gear=99999)
-set_platform_gear_percent(10)
-set_policy(accept_gear=False)                  # 活动自己关掉「允许装备积分抵扣」
+set_platform_gear_percent(10)                  # 装备商城仍有 10% 权益
+set_policy(accept_gear=False)                  # 活动自己关掉旧开关
 q_g = quote(club_points=0, gear_points=0)
-check('活动关闭开关后装备积分仍然可用（由平台规则决定）',
-      q_g['maxRedeemable']['gear']['allowed'] is True
-      and q_g['maxRedeemable']['gear']['cash'] > 0,
+check('活动关掉旧开关后仍不可用（新规则下本来就恒不可用）',
+      q_g['maxRedeemable']['gear']['allowed'] is False
+      and float(q_g['maxRedeemable']['gear']['cash']) == 0,
       q_g['maxRedeemable']['gear'])
-set_policy(gear_cap=0)                         # 活动把金额上限设成 0
+set_policy(accept_gear=True, gear_cap=0)       # 活动打开旧开关 + 金额上限 0
 q_g2 = quote(club_points=0, gear_points=0)
-check('活动把装备积分金额上限设成 0 也不影响（比例口径由平台定）',
-      q_g2['maxRedeemable']['gear']['cash'] > 0,
+check('活动打开旧开关并给金额上限也不生效（装备积分只买装备）',
+      float(q_g2['maxRedeemable']['gear']['cash']) == 0,
       q_g2['maxRedeemable']['gear'])
 set_policy(accept_gear=True, gear_cap=None)
 

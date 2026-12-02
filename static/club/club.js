@@ -539,29 +539,11 @@ if(window.matchMedia&&matchMedia('(max-width:1180px)').matches)setTimeout(()=>pa
 
 function pointsPolicyCard(a){
   const p=a.pointsPolicy||{}; const e=p.effective||{};
-  /* 装备积分（Gear Points）是总平台出资的补贴：能不能用、用多少，都由总平台按
-     「俱乐部买的套餐」+「平台给这个俱乐部单独设的比例」决定，活动层面改不动。
-     所以这里只做只读展示 —— 不给开关，也不给输入框，
-     免得俱乐部以为改了自己就能生效（实际下发给 C 端的比例仍以总平台为准）。 */
-  const gp=p.gearPointsRule||{};
-  const gpPct=Number(e.gearPointsRedeemPercent||0);
-  const gpTag=gp.allowed
-    ? `<span class="tag">可抵 ${gpPct}%</span>`
-    : `<span class="tag orange">不可抵</span>`;
-  const gpPlan=gp.planName?`当前套餐「${gp.planName}」`:'当前套餐';
-  const gpHow=gp.hasClubOverride
-    ? '总平台已为本网俱乐部单独设定比例'
-    : (gp.allowed?'沿用套餐自带比例':'套餐未包含该权益');
-  const gpBlock=`<div class="notice" style="margin-top:12px">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <strong>装备积分抵用</strong>${gpTag}
-        <span class="sub">由总平台统一控制，活动不可调整</span>
-      </div>
-      <div class="sub" style="margin-top:8px">
-        ${gpPlan}（上限 ${Number(gp.planPercent||0)}%）· ${gpHow}${gp.allowed?`，本俱乐部当前生效 ${gpPct}%`:''}。
-      </div>
-      ${gp.reason?`<div class="sub" style="margin-top:4px">${esc(gp.reason)}</div>`:''}
-    </div>`;
+  /* 2026-12-02 用户规则：装备积分只用于买装备，活动规则卡不再展示它的介绍或比例。
+     会员优惠 / 优惠券改成活动级开关：利润薄的活动可单独 opt-out，
+     关闭后 C 端不出现入口，后端报价与下单同时硬生效。 */
+  const mem=(p.memberDiscountEnabled!==undefined)?!!p.memberDiscountEnabled:!!e.memberDiscountEnabled;
+  const vch=(p.acceptVoucher!==undefined)?!!p.acceptVoucher:!!e.acceptVoucher;
   return `<div class="card section" id="pointsPolicyCard">
     <div class="panel-title"><div><h3>活动积分规则</h3></div><span class="tag ${p.enabled?'':'orange'}">${p.enabled?'已开启':'不参与积分'}</span></div>
     <label style="display:flex;gap:10px;align-items:center;padding:10px 0"><input id="ppEnabled" type="checkbox" ${p.enabled?'checked':''}> <strong>这场活动参与积分体系</strong></label>
@@ -569,22 +551,30 @@ function pointsPolicyCard(a){
       <div class="notice"><label><input id="ppEarn" type="checkbox" ${p.earnClubPoints?'checked':''}> 报名后产生活动积分</label></div>
       <div class="notice"><label><input id="ppClub" type="checkbox" ${p.acceptClubPoints?'checked':''}> 允许活动积分抵现金</label><div style="margin-top:8px"><span class="sub">本单最多抵活动金额</span> <input id="ppClubMax" type="number" min="0" max="100" step="1" value="${Number(p.clubPointsMaxDiscountPercent??100)}" style="width:80px"> %</div></div>
     </div>
-    ${gpBlock}
-    <div class="notice" style="margin-top:12px"><strong>C端实际生效</strong><div class="sub" style="margin-top:6px">累计活动积分：${e.earnClubPoints?'是':'否'} · 活动积分抵扣：${e.acceptClubPoints?'是':'否'} · 装备积分抵扣：${e.acceptGearPoints?'是（最多 '+gpPct+'%）':'否'}</div></div>
+    <div class="notice" style="margin-top:12px">
+      <strong>本场活动营销开关</strong>
+      <div class="sub" style="margin-top:6px">利润薄的活动可单独关闭；关闭后顾客端不再出现对应入口，报价与下单都不会抵扣。装备积分不参与活动抵扣（仅可用于装备商城）。</div>
+      <div style="display:flex;flex-wrap:wrap;gap:18px;margin-top:10px">
+        <label style="display:flex;gap:8px;align-items:center"><input id="ppMemberDiscount" type="checkbox" ${mem?'checked':''}> 参加会员优惠（会员等级折扣）</label>
+        <label style="display:flex;gap:8px;align-items:center"><input id="ppAcceptVoucher" type="checkbox" ${vch?'checked':''}> 接受使用优惠券</label>
+      </div>
+    </div>
+    <div class="notice" style="margin-top:12px"><strong>C端实际生效</strong><div class="sub" style="margin-top:6px">累计活动积分：${e.earnClubPoints?'是':'否'} · 活动积分抵扣：${e.acceptClubPoints?'是':'否'} · 会员优惠：${mem?'是':'否'} · 优惠券：${vch?'是':'否'} · 装备积分：不参与</div></div>
     <button class="btn secondary" style="margin-top:12px" onclick="savePointsPolicy(${a.id})">保存积分规则</button>
   </div>`
 }
 async function savePointsPolicy(id){
-  /* 装备积分（总平台体系）不在俱乐部后台配置：相关字段既不出现在界面上，
-     也不进 payload —— 后端 activity_points_policy.normalize_update 对缺失键
-     回退到当前值，平台侧设置不会被这里顺手改掉。
-     （总平台按「套餐资格 + 按俱乐部设的比例」决定装备积分准入与封顶，
-       活动级 accept_gear_points / gear_points_max_discount_amount 都不再参与判定。） */
+  /* 装备积分（总平台体系）不进 payload：normalize_update 对缺失键回退到当前值，
+     总平台按俱乐部设的比例不会被这里顺手改掉。
+     会员优惠与优惠券写同一张活动表；后端 create_activity_intent / price-quote
+     均从这张表读取，因此不需要再调 member-discount 端点。 */
   const payload={
     enabled:$('#ppEnabled').checked,
     earnClubPoints:$('#ppEarn').checked,
     acceptClubPoints:$('#ppClub').checked,
-    clubPointsMaxDiscountPercent:Number($('#ppClubMax').value||0)
+    clubPointsMaxDiscountPercent:Number($('#ppClubMax').value||0),
+    memberDiscountEnabled:$('#ppMemberDiscount').checked,
+    acceptVoucher:$('#ppAcceptVoucher').checked
   };
   try{await api(`/api/club/${CLUB}/activities/${id}/points-policy`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});toast('活动积分规则已保存');await openActivity(id)}catch(e){showAlert({title:'操作失败',message:e.message})}
 }
@@ -2394,8 +2384,9 @@ async function editActivityPoints(id){
   let p;
   try{p=await api(`/api/club/${CLUB}/activities/${id}/points-policy`)}
   catch(e){return showAlert({title:'读取积分规则失败',message:e.message})}
-  let md;
-  try{md=await api(`/api/club/${CLUB}/activities/${id}/member-discount`)}catch(e){md={enabled:false}}
+  /* 2026-12-02：会员优惠与优惠券统一由 points-policy 下发 / 保存；
+     旧 member-discount 端点仍保留兼容外部调用，但这里不再二次写入同一个字段。 */
+  const md={enabled:(p.memberDiscountEnabled!==undefined)?!!p.memberDiscountEnabled:false};
   const act=(pointsActivities||[]).find(x=>Number(x.id)===Number(id))||{};
   const f=await uxForm({
     title:'本场活动的积分规则',
@@ -2406,7 +2397,8 @@ async function editActivityPoints(id){
       {name:'earnClubPoints',label:'报名后累计活动积分',type:'select',value:p.earnClubPoints?'1':'0',options:[{value:'1',label:'累计'},{value:'0',label:'不累计'}],help:'积分成本由本俱乐部承担。'},
       {name:'acceptClubPoints',label:'允许活动积分抵现金',type:'select',value:p.acceptClubPoints?'1':'0',options:[{value:'1',label:'允许抵扣'},{value:'0',label:'不允许抵扣'}]},
       {name:'clubPointsMaxDiscountPercent',label:'最多抵扣活动金额（%）',type:'number',full:true,min:0,max:100,step:1,value:String(Number(p.clubPointsMaxDiscountPercent??100)),help:'本单活动积分最多能抵掉活动金额的百分之多少，0 表示不能抵。'},
-      {name:'memberDiscount',label:'参与会员优惠（会员等级折扣）',type:'select',full:true,value:(md&&md.enabled)?'1':'0',options:[{value:'1',label:'参与 —— 达标会员按其等级折扣立减'},{value:'0',label:'不参与 —— 会员也按原价报名'}],help:'这是会员活动折扣的前提条件；各等级的折扣率在「客户 / 会员 → 等级会员 · 条件开通」里配置。'}
+      {name:'memberDiscount',label:'参与会员优惠（会员等级折扣）',type:'select',full:true,value:(md&&md.enabled)?'1':'0',options:[{value:'1',label:'参与 —— 达标会员按其等级折扣立减'},{value:'0',label:'不参与 —— 会员也按原价报名'}],help:'这是会员活动折扣的前提条件；各等级的折扣率在「客户 / 会员 → 等级会员 · 条件开通」里配置。'},
+      {name:'acceptVoucher',label:'接受使用优惠券',type:'select',full:true,value:(p.acceptVoucher===undefined||p.acceptVoucher)?'1':'0',options:[{value:'1',label:'接受 —— 顾客可在报名时使用可用优惠券'},{value:'0',label:'不接受 —— 本场活动不能使用优惠券'}],help:'利润薄的活动建议关闭；关闭后 C 端不再出现选券入口，后端报价与下单都会忽略券码。'}
     ],
     submitText:'保存积分规则'
   });
@@ -2415,11 +2407,12 @@ async function editActivityPoints(id){
     enabled:f.enabled==='1',
     earnClubPoints:f.earnClubPoints==='1',
     acceptClubPoints:f.acceptClubPoints==='1',
-    clubPointsMaxDiscountPercent:Number(f.clubPointsMaxDiscountPercent||0)
+    clubPointsMaxDiscountPercent:Number(f.clubPointsMaxDiscountPercent||0),
+    memberDiscountEnabled:f.memberDiscount==='1',
+    acceptVoucher:f.acceptVoucher==='1'
   };
   try{
     await api(`/api/club/${CLUB}/activities/${id}/points-policy`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    await api(`/api/club/${CLUB}/activities/${id}/member-discount`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:f.memberDiscount==='1'})});
     toast('活动积分规则已保存');
     await loadPointsPolicy();
   }catch(e){showAlert({title:'保存积分规则失败',message:e.message})}

@@ -10142,6 +10142,9 @@ def price_quote(activity_id:int,occurrence_id:int=Query(...),user_id:int=1,club_
             q.points['memberDiscount']=_md; q.points['memberDiscountRate']=_mrate
             if _md>0:
                 q.points['payable']=round(float(q.points['payable'])-_md,2)
+            # 2026-12-02 活动级券开关：不接受券的活动忽略传入券码（与下单同判据）。
+            if not bool(_a['accept_voucher'] if 'accept_voucher' in _a.keys() else 1):
+                codes = []
             benefits=benefit_engine.quote_vouchers(c,voucher_codes=codes,user_id=user_id,club_id=int(q.occurrence['club_id']),kind='activity',amount_available=float(q.points['payable']),context={'activityId':int(activity_id)})
             # P0-1 统一营销活动引擎：在积分/会员/券之后叠加活动折扣（club 隔离、只读、异常安全）。
             # 2026-11-14 · V3：与 create_activity_intent / 成交回调共用同一份 context 与
@@ -10389,6 +10392,20 @@ def _gear_address_snapshot(c,*,user_id:int,address_id):
     return {'consignee':a['consignee'],'phone':a['phone'],
             'province':a['province'] or '','city':a['city'] or '',
             'district':a['district'] or '','detail':a['detail'] or ''}
+
+@app.get('/api/public/clubs/{club_id}/gear-points-policy')
+def public_gear_points_policy(club_id:int):
+    """C 端装备结算页展示用：本 SaaS 用户的装备积分准入与单笔抵扣上限。
+
+    2026-12-02 起装备积分只用于装备购买；比例仍由总平台按俱乐部设定。
+    这里与 create_gear_intent 用同一个 GearPointsPolicyService，前端只负责展示，
+    不自己算比例 —— 否则会出现「页面写能抵 30%、下单只抵 1%」的对不上账。
+    """
+    club_or_404(club_id)
+    with conn() as c:
+        out=gear_points_policy.resolve(c,int(club_id)).as_dict()
+    out['redeemRate']=max(1,int(setting('gear_points_redeem_rate',100)))
+    return out
 
 @app.post('/api/public/clubs/{club_id}/gear-checkout')
 def create_gear_checkout(club_id:int,payload:dict=Body(...)):

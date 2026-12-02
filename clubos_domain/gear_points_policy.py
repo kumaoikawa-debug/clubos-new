@@ -1,5 +1,13 @@
 """装备积分（Gear Points）抵用资格与比例的判定规则。
 
+2026-12-02 用户明确新规则
+-------------------------
+装备积分**只能用于购买装备**，不参与活动 / 营地等 SaaS 用户自有产品的抵扣。
+本服务解析出的「套餐资格 + 总平台按俱乐部设定的比例」只作用于装备商城
+（CheckoutEngine.create_gear_intent）；活动 / 营地的 ActivityPointsPolicy
+会把装备积分恒置为不可用。配置键 `gear_points_activity_redeem_enabled`
+为兼容存量配置继续沿用，语义已改为「装备购买抵用总开关」。
+
 背景（2026-10-24 用户指出的设计错误）
 --------------------------------------
 原先「装备积分能不能抵活动报名」由**俱乐部自己在每场活动上开开关**
@@ -161,7 +169,7 @@ class GearPointsPolicyService:
             return GearPointsPolicy(
                 allowed=False,
                 platform_enabled=False,
-                reason="总平台已关闭装备积分抵用活动报名",
+                reason="总平台已关闭装备积分抵用（含装备购买）",
             )
 
         plan = self.plan_lookup(c, club_id) or {}
