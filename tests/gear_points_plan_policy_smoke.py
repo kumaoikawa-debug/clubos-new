@@ -296,7 +296,9 @@ check('俱乐部端提到 acceptGearPoints 只用于只读展示（不是 input 
       or not any(('input' in ln and 'acceptGearPoints' in ln) for ln in club_js.split('\n')),
       '出现了 input 与 acceptGearPoints 同行 → 说明做成了开关')
 check('俱乐部端不再展示装备积分抵用介绍，改为两个活动级营销开关',
-      '装备积分：不参与' in club_js
+      # 2026-12-02 积分卡重排后文案为「装备积分不参与（仅装备商城）」（ppSync 实时预览）；
+      # 旧实现字面文案「装备积分：不参与」已废弃，语义等价（活动侧装备积分恒 0）。
+      ('装备积分不参与' in club_js or '装备积分：不参与' in club_js)
       and 'ppMemberDiscount' in club_js and 'ppAcceptVoucher' in club_js)
 check('俱乐部端保存积分规则的 payload 不含装备积分字段，但含两个新开关',
       'acceptGearPoints' not in club_js.split('function savePointsPolicy')[1].split('}')[0]
