@@ -1517,12 +1517,18 @@ SUB_ME.membercard=function(){
       ${(()=>{const p=mePurchase();
         if(!p.enabled||!(p.tiers||[]).length) return '';
         return `<div class="me-sec-t" style="margin-top:14px">可购买的会员卡</div>`
-          +p.tiers.map(t=>`<div class="me-bnf">
+          +p.tiers.map(t=>{
+            /* 2026-12-02 UI10-2：购买即送券——后台关联的赠券直接展示在卡面上，
+               让顾客买之前就知道能得哪些券。 */
+            const gifts=(t.giftCoupons||[]).map(g=>g.title).filter(Boolean);
+            const giftLine=gifts.length?`<div class="me-note" style="margin-top:6px;color:#2f6b48;font-weight:600">🎁 购买即送：${gifts.map(esc).join('、')}</div>`:'';
+            return `<div class="me-bnf">
               <div class="me-bnf__hd"><b>${esc(t.name)} 会员卡</b></div>
               <div class="me-bnf__cost"><b>${money(t.price||0)}</b> / ${t.valid_months||12} 个月</div>
+              ${giftLine}
               <div class="me-bnf__ft"><span class="me-note">${p.paymentAvailable===false?'会员购买暂未开放，当前权益不受影响':'购买后立即生效，有效期内享受该等级权益'}</span>
                 <button class="me-btn" ${p.paymentAvailable===false?'disabled':''} onclick="meBuyTier(${t.id},'${esc(t.name)}',${Number(t.price||0)})">${p.paymentAvailable===false?'暂未开放购买':'立即购买'}</button></div>
-            </div>`).join('');
+            </div>`}).join('');
       })()}
     </div>`;
 };
@@ -1530,7 +1536,9 @@ async function meBuyTier(tierId,name,price){
   if(!(await showConfirm({title:`购买「${name}」会员卡`,message:`确认支付 ${money(price)} 购买？购买后立即生效。`})))return;
   try{
     const r=await api(`/api/public/clubs/${CLUB}/membership/purchase`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:USER,tierId})});
-    toast(`购买成功，已升级为「${(r.tier&&r.tier.name)||name}」`);
+    /* 2026-12-02 UI10-2：购买送券成功后明确告知券已进券包。 */
+    const giftNames=(r.giftCoupons||[]).map(g=>g.title).filter(Boolean).join('、');
+    toast(`购买成功，已升级为「${(r.tier&&r.tier.name)||name}」`+(giftNames?`，已赠 ${giftNames}（见券包）`:''));
     ME.ts=0; await meLoadAll(true); renderMeSub();
   }catch(e){ toast((e&&e.message)||e); }
 }

@@ -971,6 +971,10 @@ def _run_compat_migrations(c):
     # 2026-11-05 会员等级专属积分现金换算比例：0 = 跟随俱乐部生效值，正数 = 等级专属。
     # 存量等级全部落 0，等价于「升级前所有等级都用同一个换算率」，行为零变化。
     _ensure_column(c,'club_member_tiers','points_redeem_rate','points_redeem_rate INTEGER NOT NULL DEFAULT 0')
+    # 2026-12-02 UI10-2 购买会员卡自定义送礼券：购买型卡可关联若干张已生成的
+    # 优惠券（benefit id 数组），顾客付费购买成功后自动发进 TA 的券包。
+    # 存量等级全部落 '[]'，不关联任何券，行为零变化。
+    _ensure_column(c,'club_member_tiers','gift_benefits_json',"gift_benefits_json TEXT NOT NULL DEFAULT '[]'")
     _ensure_column(c,'activities','member_discount_enabled','member_discount_enabled INTEGER NOT NULL DEFAULT 0')
     # 2026-12-02 活动级优惠券开关：存量活动默认仍接受优惠券，行为零变化。
     _ensure_column(c,'activities','accept_voucher','accept_voucher INTEGER NOT NULL DEFAULT 1')

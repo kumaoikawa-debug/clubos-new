@@ -92,23 +92,41 @@ class MembershipEngine:
                 points_rate = FOLLOW
         else:
             points_rate = FOLLOW
+        # 2026-12-02 UI10-2 购买会员卡自定义送礼券：giftBenefitIds = 关联优惠券 id 数组。
+        # 与 pointsRedeemRate 同一防覆盖策略：只有显式带键才写，编辑漏传时读回原值，
+        # 避免「只想改个售价就把赠券配置清空」的隐性资损。
+        if 'giftBenefitIds' in payload:
+            try:
+                gift_ids = sorted({int(x) for x in (payload.get('giftBenefitIds') or [])})
+            except (TypeError, ValueError):
+                raise ValueError('giftBenefitIds 必须是优惠券 id 数组')
+        elif tier_id:
+            try:
+                old = c.execute('SELECT gift_benefits_json FROM club_member_tiers WHERE id=? AND club_id=?',
+                                (tier_id, club_id)).fetchone()
+                gift_ids = json.loads((old[0] if old else '[]') or '[]')
+            except Exception:
+                gift_ids = []
+        else:
+            gift_ids = []
+        gift_json = json.dumps([int(x) for x in gift_ids])
         if tier_id:
             exists = c.execute('SELECT id FROM club_member_tiers WHERE id=? AND club_id=?', (tier_id, club_id)).fetchone()
             if not exists:
                 raise LookupError('会员等级不存在')
             c.execute('''UPDATE club_member_tiers SET name=?,rank=?,min_activity_spend=?,min_activity_count=?,
                          qualification_mode=?,benefits_json=?,access_mode=?,price=?,valid_months=?,
-                         activity_discount_percent=?,points_redeem_rate=?,status=?,updated_at=CURRENT_TIMESTAMP
+                         activity_discount_percent=?,points_redeem_rate=?,gift_benefits_json=?,status=?,updated_at=CURRENT_TIMESTAMP
                          WHERE id=? AND club_id=?''',
                       (name,rank,spend,count,mode,json.dumps(benefits,ensure_ascii=False),
-                       access_mode,price,valid_months,activity_discount,points_rate,status,tier_id,club_id))
+                       access_mode,price,valid_months,activity_discount,points_rate,gift_json,status,tier_id,club_id))
             return tier_id
         c.execute('''INSERT INTO club_member_tiers(
             club_id,name,rank,min_activity_spend,min_activity_count,qualification_mode,benefits_json,
-            access_mode,price,valid_months,activity_discount_percent,points_redeem_rate,status)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            access_mode,price,valid_months,activity_discount_percent,points_redeem_rate,gift_benefits_json,status)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                   (club_id,name,rank,spend,count,mode,json.dumps(benefits,ensure_ascii=False),
-                   access_mode,price,valid_months,activity_discount,points_rate,status))
+                   access_mode,price,valid_months,activity_discount,points_rate,gift_json,status))
         return int(c.execute('SELECT last_insert_rowid()').fetchone()[0])
 
     def _qualifies(self, tier: dict[str, Any], *, spend: float, count: int) -> bool:

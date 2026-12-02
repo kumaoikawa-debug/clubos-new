@@ -166,6 +166,28 @@ window.uxForm=function({title,subtitle='',fields=[],hint='',submitText='确认',
     sel._collect=()=>sel.value;
     inp=sel;f._el=inp;box.appendChild(inp);
   }
+  else if(f.type==='checkboxes'){
+    /* 2026-12-02 UI10-2：多选芯片组（购买会员卡自定义送礼券等多选场景）。
+       取值是同名 hidden input（逗号分隔的 value），form.elements.namedItem 照常读到，
+       提交 / 校验 / when 显隐联动全部复用现有机制，零特判。 */
+    inp=document.createElement('div');inp.className='ux-checks';
+    const picked=new Set(String(f.value==null?'':f.value).split(',').map(s=>s.trim()).filter(Boolean));
+    const hid=document.createElement('input');hid.type='hidden';hid.name=f.name;hid.value=[...picked].join(',');
+    inp.appendChild(hid);
+    (f.options||[]).forEach(o=>{
+      const b=document.createElement('button');b.type='button';b.className='ux-check';
+      const on=picked.has(String(o.value));
+      b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');
+      b.innerHTML='<span class="ux-check__mark"></span>'+esc(o.label||o.value);
+      b.onclick=()=>{const v=String(o.value);
+        if(picked.has(v)){picked.delete(v);b.classList.remove('on');b.setAttribute('aria-pressed','false')}
+        else{picked.add(v);b.classList.add('on');b.setAttribute('aria-pressed','true')}
+        hid.value=[...picked].join(',');
+        hid.dispatchEvent(new Event('input',{bubbles:true}));hid.dispatchEvent(new Event('change',{bubbles:true}))};
+      inp.appendChild(b);
+    });
+    f._el=inp;box.appendChild(inp);
+  }
   else if(f.type==='textarea'){inp=document.createElement('textarea')}
   /* 2026-11-26：图片路径字段 = 可手填 /static/uploads/... 路径，也可一键本地上传。
      上传走俱乐部已有的 /biz-section/image（落 uploads/{club}/biz，返回公开可用的 url），
@@ -212,7 +234,7 @@ window.uxForm=function({title,subtitle='',fields=[],hint='',submitText='确认',
     fmt();inp._collect=()=>{const d=dEl.value,t=tEl.value;return (d&&t)?(d+' '+t):''};inp._focus=dEl;f._el=inp;box.appendChild(inp);
   }
   else{inp=document.createElement('input');inp.type=f.type||'text';if(f.min!==undefined)inp.min=f.min;if(f.max!==undefined)inp.max=f.max;if(f.step!==undefined)inp.step=f.step}
-  if(f.type!=='datetime'&&f.type!=='select'&&f.type!=='dropdown'&&f.type!=='imagepath'){
+  if(f.type!=='datetime'&&f.type!=='select'&&f.type!=='dropdown'&&f.type!=='imagepath'&&f.type!=='checkboxes'){
     inp.id=id;inp.name=f.name;if(f.value!==undefined&&f.value!==null)inp.value=f.value;if(f.placeholder)inp.placeholder=f.placeholder;if(f.required)inp.required=true;if(f.maxLength)inp.maxLength=f.maxLength;if(f.readonly)inp.readOnly=true;box.appendChild(inp);
   }
   if(f.help||f.helpFn){const small=document.createElement('small');small.textContent=f.help||'';f._helpEl=small;box.appendChild(small)}grid.appendChild(box)});

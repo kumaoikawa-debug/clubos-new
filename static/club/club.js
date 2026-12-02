@@ -3562,6 +3562,10 @@ async function editTier(tierId){
 async function editTierCard(tierId){
   const r=(_tiers||[]).find(x=>Number(x.id)===Number(tierId));
   if(!r){showAlert({title:'读取会员卡失败',message:'请重新打开「客户会员」再试'});return}
+  /* 2026-12-02 UI10-2：付费会员卡可自定义送礼券——编辑时回显已关联的券。 */
+  let curGifts=[];
+  try{curGifts=JSON.parse(r.gift_benefits_json||'[]')||[]}catch(e){curGifts=[]}
+  const giftField=await giftCouponField(curGifts);
   const d=await uxForm({title:'编辑付费会员卡 · '+(r.name||''),
     subtitle:'购买开通：顾客在 C 端付费购买这张卡，到期自动失效。卡价与有效期只在这里设置。',
     fields:[
@@ -3571,6 +3575,7 @@ async function editTierCard(tierId){
       {name:'validMonths',label:'有效期（月）',type:'number',min:1,step:1,value:r.valid_months||12},
       discountField(r.activity_discount_percent),
       pointsRateField(r.points_redeem_rate),
+      giftField,
       ...rewardFields(tierId)
     ],submitText:'保存'});
   if(!d)return;
@@ -3580,7 +3585,8 @@ async function editTierCard(tierId){
       body:JSON.stringify({name:d.name,rank:d.rank,minActivitySpend:0,minActivityCount:0,
         qualificationMode:'ANY',benefits,
         accessMode:'PURCHASE',price:Number(d.price||0),validMonths:Number(d.validMonths||12),
-        activityDiscountPercent:Math.round(Number(d.discountZhe||0)*10),pointsRedeemRate:Number(d.pointsRedeemRate||0)})});
+        activityDiscountPercent:Math.round(Number(d.discountZhe||0)*10),pointsRedeemRate:Number(d.pointsRedeemRate||0),
+        giftBenefitIds:String(d.giftBenefits||'').split(',').filter(Boolean).map(Number)})});
     await saveTierReward(tierId,d);
     toast('会员卡已更新');
     await loadMembers();

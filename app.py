@@ -4537,6 +4537,28 @@ def platform_invite_reward_set(payload:dict=Body(...)):
     return {'ok':True,'settings':cfg}
 
 @app.get('/api/public/clubs/{club_id}/membership/purchasable')
+def _tier_gift_summaries(c,club_id:int,tiers:list)->None:
+    """2026-12-02 UI10-2：给可购买会员卡列表就地附加 giftCoupons 摘要（C 端展示「购买即送」）。
+    只展示当前上架中、有库存、归属本俱乐部（或平台向本俱乐部开放）的活动券；
+    已失效的关联券直接不出现在摘要里，避免顾客看到一张买不到的券。"""
+    for t in tiers or []:
+        try:
+            gids=[int(v) for v in json.loads(t.get('gift_benefits_json') or '[]')]
+        except Exception:
+            gids=[]
+        gifts=[]
+        for bid in gids:
+            b=row(c.execute('SELECT * FROM member_benefits WHERE id=?',(bid,)))
+            if not b or str(b['status'] or '')!='active': continue
+            if str(b['benefit_type'] or '')!='activity_coupon': continue
+            if b['owner_type']=='CLUB' and int(b['owner_club_id'] or 0)!=club_id: continue
+            if b['owner_type']=='PLATFORM' and b['target_club_id'] is not None and int(b['target_club_id'])!=club_id: continue
+            if b['stock'] is not None and int(b['stock'])<=0: continue
+            gifts.append({'benefitId':bid,'title':b['title'],
+                'mode':b['mode'],'cashValue':float(b['cash_value'] or 0),
+                'discountPercent':float(b['discount_percent'] or 0)})
+        t['giftCoupons']=gifts
+
 def public_purchasable_tiers(request:Request,club_id:int,user_id:int|None=None):
     """C 端可购买的会员卡 + 当前用户的有效购买记录（俱乐部未开通时返回空列表）。"""
     club_or_404(club_id)
@@ -4546,6 +4568,7 @@ def public_purchasable_tiers(request:Request,club_id:int,user_id:int|None=None):
         if not x.get('membership_purchase_enabled'):
             return {'enabled':False,'tiers':[],'activePurchase':None,'paymentAvailable':not IS_PROD}
         tiers=membership_engine.purchasable_tiers(c,club_id)
+        _tier_gift_summaries(c,club_id,tiers)
         purchase=membership_engine.active_purchase(c,club_id=club_id,user_id=user_id)
     return {'enabled':True,'tiers':tiers,'activePurchase':purchase,'paymentAvailable':not IS_PROD}
 
@@ -4564,6 +4587,28 @@ def public_purchase_membership(request:Request,club_id:int,payload:MembershipPur
             result=membership_engine.purchase_tier(c,club_id=club_id,user_id=user_id,tier_id=tier_id)
         except LookupError as e: raise HTTPException(404,str(e))
         except ValueError as e: raise HTTPException(400,str(e))
+        # 2026-12-02 UI10-2 购买会员卡自定义送礼券：购买成功后，把这张卡关联的
+        # 优惠券逐张发进顾客券包（与购买同事务，购买失败就不会白发券）。
+        # 单张券异常只跳过该张（缺库存 / 已下架），绝不阻断购买主流程。
+        try:
+            gift_ids=[int(v) for v in json.loads(result['tier'].get('gift_benefits_json') or '[]')]
+        except Exception:
+            gift_ids=[]
+        gifts=[]
+        for bid in gift_ids:
+            b=row(c.execute('SELECT * FROM member_benefits WHERE id=?',(bid,)))
+            if not b or str(b['status'] or '')!='active': continue
+            if str(b['benefit_type'] or '')!='activity_coupon': continue
+            if b['owner_type']=='CLUB' and int(b['owner_club_id'] or 0)!=club_id: continue
+            if b['owner_type']=='PLATFORM' and b['target_club_id'] is not None and int(b['target_club_id'])!=club_id: continue
+            if b['stock'] is not None and int(b['stock'])<=0: continue
+            benefit_engine._issue(c,b,user_id,club_id,
+                funding=('CLUB' if b['owner_type']=='CLUB' else 'PLATFORM'),
+                note='购买会员卡赠送')
+            gifts.append({'benefitId':int(bid),'title':b['title'],
+                'mode':b['mode'],'cashValue':float(b['cash_value'] or 0),
+                'discountPercent':float(b['discount_percent'] or 0)})
+        if gifts: result['giftCoupons']=gifts
         member=row(c.execute('''SELECT m.*,u.name,u.phone FROM club_members m JOIN users u ON u.id=m.user_id
                                 WHERE m.club_id=? AND m.user_id=?''',(club_id,user_id)))
         wallet=wallet_snapshot(c,user_id,club_id)
@@ -11291,6 +11336,7 @@ def public_member_center(club_id:int,user_id:int=1):
         club_row=c.execute('SELECT membership_purchase_enabled FROM clubs WHERE id=?',(club_id,)).fetchone()
         purchase_enabled=bool(club_row and club_row['membership_purchase_enabled'])
         purchasable=membership_engine.purchasable_tiers(c,club_id) if purchase_enabled else []
+        _tier_gift_summaries(c,club_id,purchasable)
         active_purchase=membership_engine.active_purchase(c,club_id=club_id,user_id=user_id) if purchase_enabled else None
         # 2026-11-05：该会员「当前等级」生效的积分现金比，C 端会员中心据此显示
         # 「X 积分 = ¥1」；等级升级后这里会自动变成更高等级的比例。

@@ -114,6 +114,27 @@ window.quickCheckin=async(oid,pid,current)=>uxTask(async()=>{const d=await uxFor
 window.addExecutionNotice=async oid=>uxTask(async()=>{const d=await uxForm({title:'活动通知',subtitle:'点「标记发送」后，报了名的顾客会立刻在自己的订单「出行指引」里看到这条通知；短信 / 微信渠道后续接入后才会真正发到手机上。',fields:[{name:'title',label:'通知标题',full:true,required:true,value:'出发前集合通知'},{name:'content',label:'通知内容',type:'textarea',full:true,required:true,value:'请按时到达集合点，并携带活动所需装备。'},{name:'channel',label:'通知渠道',type:'select',required:true,options:[{value:'manual',label:'站内同步（订单内展示）'},{value:'sms',label:'短信（需渠道接入）'},{value:'wechat',label:'微信（需渠道接入）'}]}],submitText:'创建通知'});if(!d)return;await post('/api/club/'+CLUB+'/occurrences/'+oid+'/notices',{...d,audience:'all'});toast('通知已创建');openExecution(oid)});
 /* 2026-10-27（用户要求）：条件开通与购买开通彻底分开 —— 入口不同、字段不同，绝不混在一个弹窗。
    折扣统一按「折」输入（8 = 8 折），保存时 ×10 存成 activity_discount_percent（90 制）。 */
+/* 2026-12-02 UI10-2：购买会员卡自定义送礼券——勾选的券在顾客付费购买成功后
+   自动发进 TA 的券包。券必须提前在「俱乐部营销 · 优惠券」里生成（打折券 / 优惠券均可），
+   这里只做关联，不在这里建券。 */
+/* 挂 window：club.js 先于本文件加载，editTierCard 在运行期调用这里。 */
+window.giftCouponField=async function(selected=[]){
+  let benefits=[];
+  try{benefits=await api(`/api/club/${CLUB}/benefits`)}catch(e){benefits=[]}
+  const pool=(benefits||[]).filter(b=>b.owner_type==='CLUB'&&b.benefit_type==='activity_coupon'&&b.status==='active');
+  const face=b=>String(b.mode||'fixed')==='discount'
+    ?(Number(b.discount_percent||0)/10)+' 折'+(Number(b.max_discount_amount||0)>0?` · 最高抵${money(b.max_discount_amount)}`:'')
+    :(String(b.mode||'fixed')==='threshold'?`满${money(b.threshold_amount)}减${money(b.cash_value)}`:`抵${money(b.cash_value)}`);
+  const field={name:'giftBenefits',label:'购买赠送券（可选 · 可多选）',type:'checkboxes',full:true,
+    value:(selected||[]).map(String).join(','),
+    options:pool.map(b=>({value:String(b.id),label:`${b.title} · ${face(b)} · 库存 ${b.stock==null?'不限':b.stock}`}))};
+  if(!pool.length){
+    field.options=[];field.help='本俱乐部还没有可赠送的优惠券。请先到「俱乐部营销 · 优惠券」创建券（打折券 / 优惠券均可），再回来关联。';
+  }else{
+    field.help='顾客付费购买这张卡成功后，勾选的券会自动送进 TA 的券包（每张卡限送一张/券）；券需有库存。只列本俱乐部已创建且上架中的活动券。';
+  }
+  return field;
+}
 window.addTier=async mode=>{
   const buy=String(mode||'CONDITION')==='PURCHASE';
   const zheField={name:'discountZhe',label:'活动报名折扣（折）',type:'number',min:0,max:9.9,step:.1,value:0,full:true,
@@ -121,6 +142,7 @@ window.addTier=async mode=>{
   const rateField={name:'pointsRedeemRate',label:'积分换算（X 积分 = ¥1）',type:'number',min:0,max:10000,step:1,value:0,full:true,
     help:'填 0 = 跟随俱乐部默认；填正数 = 本等级专属（例 100 / 50 / 20）。只影响该等级会员报名时用活动积分抵扣，装备积分不受影响。'};
   return uxTask(async()=>{
+    const giftField=buy?await giftCouponField():null;
     const d=await uxForm({
       title: buy?'新建付费会员卡':'新建等级会员',
       subtitle: buy?'购买开通：顾客在 C 端付费购买这张卡，到期自动失效。卡价与有效期只在这里填。'
@@ -131,7 +153,8 @@ window.addTier=async mode=>{
         {name:'price',label:'售价（元）',type:'number',min:0,step:.01,value:399},
         {name:'validMonths',label:'有效期（月）',type:'number',min:1,step:1,value:12},
         zheField,
-        rateField
+        rateField,
+        giftField
       ]:[
         {name:'name',label:'等级名称',required:true,value:'新等级'},
         {name:'rank',label:'等级顺序（越大越高）',type:'number',min:1,step:1,value:30,required:true},
@@ -148,7 +171,8 @@ window.addTier=async mode=>{
       price: buy?Number(d.price||0):0,
       validMonths:Number(d.validMonths||12),
       activityDiscountPercent:Math.round(Number(d.discountZhe||0)*10),
-      pointsRedeemRate:Number(d.pointsRedeemRate||0)});
+      pointsRedeemRate:Number(d.pointsRedeemRate||0),
+      ...(buy?{giftBenefitIds:String(d.giftBenefits||'').split(',').filter(Boolean).map(Number)}:{})});
     toast(buy?'会员卡已新增':'等级已新增');
     loadMembers();
   });
@@ -238,15 +262,24 @@ function couponCampFields(o,d={}){
   return out;
 }
 function couponValidityFields(d={}){
+  /* 2026-12-02 UI10-3：有效期区块重排（用户圈图反馈「这几个字段挤在一起、标签长到换行」）。
+     · 类型切换后只显示与所选类型相关的字段：固定有效期 → 只见开始/结束两个日历；
+       领券后有效 → 只见天数。不再三四个字段全部常驻。
+     · 标签缩短，解释全部下沉到 help 小字；开始/结束日期并排两列。 */
   return [
     {name:'validityType',label:'有效期类型',type:'select',full:true,required:true,value:d.validity_type||'fixed',
-      options:[{value:'fixed',label:'固定有效期内可用'},{value:'relative',label:'领券后有效期内可用'}]},
-    {name:'validDays',label:'领券后有效天数（选「领券后有效期内可用」时填）',type:'number',min:1,step:1,value:d.valid_days||7,
+      options:[{value:'fixed',label:'固定有效期（日历点选起止日期）'},{value:'relative',label:'领券后 N 天内可用'}]},
+    {name:'validDays',label:'领券后有效天数',type:'number',min:1,step:1,value:d.valid_days||7,full:true,
+      when:{field:'validityType',in:['relative']},
       help:'例：填 7 表示顾客领券当日起 7 天内可用，每张券各自计算。'},
     /* #869 用户要求「有效期不要用手填，需要直接日历式直接选」：原生 date 控件
        在手机端唤起系统日历点选，桌面端也是下拉日历，不再接受手打 YYYY-MM-DD。 */
-    {name:'validFrom',label:'固定有效期 · 开始日期（点日历选，留空 = 立即生效）',type:'date',value:String(d.valid_from||'').slice(0,10)},
-    {name:'validTo',label:'固定有效期 · 结束日期（点日历选，留空 = 长期有效）',type:'date',value:String(d.valid_to||'').slice(0,10)}
+    {name:'validFrom',label:'开始日期（留空 = 立即生效）',type:'date',
+      value:String(d.valid_from||'').slice(0,10),
+      when:{field:'validityType',in:['fixed']},help:'点日历选择；留空表示券立刻生效。'},
+    {name:'validTo',label:'结束日期（留空 = 长期有效）',type:'date',
+      value:String(d.valid_to||'').slice(0,10),
+      when:{field:'validityType',in:['fixed']},help:'点日历选择；留空表示券长期有效。'}
   ];
 }
 function couponClaimFields(d={}){

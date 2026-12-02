@@ -270,14 +270,24 @@ body.admin-workspace {
 /* ===== 订单信息页：统计卡紧凑化（2026-11-18）=====
    原 5 张大卡（padding22/字号30/带 hint）叠加通用筛选条，占近半屏。
    压成一行紧凑指标：缩小内边距字号、去 hint（细节移入 title），省下工作区高度。 */
+/* 2026-12-02 UI10-1：5 张统计卡固定排成一排（此前 g4 只有 4 列，第 5 张孤行换行）；
+   窄屏再降级为 3 列 / 2 列，保证每张卡仍放得下「标签 + 数值」。 */
 .admin-workspace .g4.oi-summary-compact,
-#orderInfoSummary.oi-summary-compact{gap:8px;margin-top:12px;margin-bottom:12px}
+#orderInfoSummary.oi-summary-compact{gap:8px;margin-top:12px;margin-bottom:12px;
+  grid-template-columns:repeat(5,minmax(0,1fr))}
 #orderInfoSummary.oi-summary-compact > .stat-tile{
   padding:9px 12px;min-height:auto;border-radius:10px;
-  display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;
+  display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;white-space:nowrap;
 }
 #orderInfoSummary.oi-summary-compact > .stat-tile .k{font-size:12px;margin:0}
 #orderInfoSummary.oi-summary-compact > .stat-tile .v{font-size:19px;margin:0;letter-spacing:0}
+@media (max-width:1100px){
+  #orderInfoSummary.oi-summary-compact{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #orderInfoSummary.oi-summary-compact > .stat-tile{white-space:normal}
+}
+@media (max-width:650px){
+  #orderInfoSummary.oi-summary-compact{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 
 /* ===== 会员列表筛选栏（2026-11-18）===== */
 .member-filter{margin:12px 0 10px}
