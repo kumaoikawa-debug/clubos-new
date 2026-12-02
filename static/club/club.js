@@ -540,28 +540,61 @@ if(window.matchMedia&&matchMedia('(max-width:1180px)').matches)setTimeout(()=>pa
 function pointsPolicyCard(a){
   const p=a.pointsPolicy||{}; const e=p.effective||{};
   /* 2026-12-02 用户规则：装备积分只用于买装备，活动规则卡不再展示它的介绍或比例。
-     会员优惠 / 优惠券改成活动级开关：利润薄的活动可单独 opt-out，
-     关闭后 C 端不出现入口，后端报价与下单同时硬生效。 */
+     会员优惠 / 优惠券是活动级开关：利润薄的活动可单独 opt-out，
+     关闭后 C 端不出现入口，后端报价与下单同时硬生效。
+     2026-12-02 UX 重排（用户反馈「不好操作」）：主开关 → 两张开关卡 → 营销开关
+     → 实时预览 → 底部保存条；抵现比例随「允许抵现」联动禁用；预览随勾选即时刷新；
+     有改动时出现「未保存」红点，保存按钮从角落的 secondary 换成醒目主按钮。 */
   const mem=(p.memberDiscountEnabled!==undefined)?!!p.memberDiscountEnabled:!!e.memberDiscountEnabled;
   const vch=(p.acceptVoucher!==undefined)?!!p.acceptVoucher:!!e.acceptVoucher;
+  const cash=!!p.acceptClubPoints,earn=!!p.earnClubPoints;
+  const maxPct=Number(p.clubPointsMaxDiscountPercent??100);
+  const live=!p.enabled
+    ?'本场活动<b>不参与积分体系</b>：C 端不出现积分入口，报名不产生、也不抵扣积分。'
+    :`保存后 C 端将生效：累计活动积分 <b>${earn?'是':'否'}</b> · 积分抵现 <b>${cash?('最多 '+maxPct+'%'):'否'}</b> · 会员优惠 <b>${mem?'开':'关'}</b> · 优惠券 <b>${vch?'收':'不收'}</b> · 装备积分不参与（仅装备商城）`;
   return `<div class="card section" id="pointsPolicyCard">
-    <div class="panel-title"><div><h3>活动积分规则</h3></div><span class="tag ${p.enabled?'':'orange'}">${p.enabled?'已开启':'不参与积分'}</span></div>
-    <label style="display:flex;gap:10px;align-items:center;padding:10px 0"><input id="ppEnabled" type="checkbox" ${p.enabled?'checked':''}> <strong>这场活动参与积分体系</strong></label>
-    <div class="grid g2" style="margin-top:4px">
-      <div class="notice"><label><input id="ppEarn" type="checkbox" ${p.earnClubPoints?'checked':''}> 报名后产生活动积分</label></div>
-      <div class="notice"><label><input id="ppClub" type="checkbox" ${p.acceptClubPoints?'checked':''}> 允许活动积分抵现金</label><div style="margin-top:8px"><span class="sub">本单最多抵活动金额</span> <input id="ppClubMax" type="number" min="0" max="100" step="1" value="${Number(p.clubPointsMaxDiscountPercent??100)}" style="width:80px"> %</div></div>
-    </div>
-    <div class="notice" style="margin-top:12px">
-      <strong>本场活动营销开关</strong>
-      <div class="sub" style="margin-top:6px">利润薄的活动可单独关闭；关闭后顾客端不再出现对应入口，报价与下单都不会抵扣。装备积分不参与活动抵扣（仅可用于装备商城）。</div>
-      <div style="display:flex;flex-wrap:wrap;gap:18px;margin-top:10px">
-        <label style="display:flex;gap:8px;align-items:center"><input id="ppMemberDiscount" type="checkbox" ${mem?'checked':''}> 参加会员优惠（会员等级折扣）</label>
-        <label style="display:flex;gap:8px;align-items:center"><input id="ppAcceptVoucher" type="checkbox" ${vch?'checked':''}> 接受使用优惠券</label>
+    <div class="panel-title"><div><h3>活动积分规则</h3><div class="sub" style="margin-top:4px">积分与营销优惠按本场活动单独控制；改完点底部「保存积分规则」即可生效。</div></div><span class="tag ${p.enabled?'':'orange'}">${p.enabled?'已开启':'不参与积分'}</span></div>
+    <label class="pp-master"><input id="ppEnabled" type="checkbox" ${p.enabled?'checked':''} onchange="ppSync()"><b>这场活动参与积分体系</b><span class="pp-master__hint">关闭后整组设置失效，C 端不出现积分入口</span></label>
+    <div class="pp-grid${p.enabled?'':' is-off'}" id="ppDetail">
+      <div class="pp-card${earn?'':' is-off'}">
+        <label><input id="ppEarn" type="checkbox" ${earn?'checked':''} onchange="ppSync()"> 报名后产生活动积分</label>
+        <div class="pp-card__hint">顾客报名成功后按俱乐部规则累计活动积分。</div>
+      </div>
+      <div class="pp-card${cash?'':' is-off'}" id="ppCashCard">
+        <label><input id="ppClub" type="checkbox" ${cash?'checked':''} onchange="ppSync()"> 允许活动积分抵现金</label>
+        <div class="pp-cashrow"><span>本单最多抵活动金额</span><input id="ppClubMax" class="pp-num" type="number" min="0" max="100" step="1" value="${maxPct}"${cash?'':' disabled'} oninput="ppSync()"><span class="pp-cashrow__pct">%</span></div>
+        <div class="pp-card__hint">关闭后报名页不出现积分抵扣入口。</div>
       </div>
     </div>
-    <div class="notice" style="margin-top:12px"><strong>C端实际生效</strong><div class="sub" style="margin-top:6px">累计活动积分：${e.earnClubPoints?'是':'否'} · 活动积分抵扣：${e.acceptClubPoints?'是':'否'} · 会员优惠：${mem?'是':'否'} · 优惠券：${vch?'是':'否'} · 装备积分：不参与</div></div>
-    <button class="btn secondary" style="margin-top:12px" onclick="savePointsPolicy(${a.id})">保存积分规则</button>
+    <div class="pp-grid">
+      <div class="pp-card">
+        <label><input id="ppMemberDiscount" type="checkbox" ${mem?'checked':''} onchange="ppSync()"> 参加会员优惠（会员等级折扣）</label>
+        <div class="pp-card__hint">利润薄的活动可单独关闭；关闭后会员报名按原价，C 端不显示会员价。</div>
+      </div>
+      <div class="pp-card">
+        <label><input id="ppAcceptVoucher" type="checkbox" ${vch?'checked':''} onchange="ppSync()"> 接受使用优惠券</label>
+        <div class="pp-card__hint">关闭后报名页不出现用券入口，提交的券码也会被下单接口忽略。</div>
+      </div>
+    </div>
+    <div class="pp-live" id="ppLive">${live}</div>
+    <div class="pp-foot"><span class="pp-dirty" id="ppDirty" hidden>● 有未保存的更改</span><span style="flex:1"></span><button class="btn" onclick="savePointsPolicy(${a.id})">保存积分规则</button></div>
   </div>`
+}
+/* 积分规则卡实时联动：勾选即刷新预览与禁用态，并点亮「未保存」提示。
+   静态守卫要求 inline handler 引用的函数显式挂 window。 */
+window.ppSync=function(){
+  const g=x=>document.getElementById(x);if(!g('ppEnabled'))return;
+  const on=g('ppEnabled').checked,earn=g('ppEarn').checked,cash=g('ppClub').checked,
+        mem=g('ppMemberDiscount').checked,vch=g('ppAcceptVoucher').checked,
+        maxEl=g('ppClubMax');
+  if(maxEl)maxEl.disabled=!cash;
+  const cashCard=g('ppCashCard');if(cashCard)cashCard.classList.toggle('is-off',!cash);
+  const det=g('ppDetail');if(det)det.classList.toggle('is-off',!on);
+  const live=g('ppLive');
+  if(live)live.innerHTML=!on
+    ?'本场活动<b>不参与积分体系</b>：C 端不出现积分入口，报名不产生、也不抵扣积分。'
+    :`保存后 C 端将生效：累计活动积分 <b>${earn?'是':'否'}</b> · 积分抵现 <b>${cash?('最多 '+(maxEl.value||0)+'%'):'否'}</b> · 会员优惠 <b>${mem?'开':'关'}</b> · 优惠券 <b>${vch?'收':'不收'}</b> · 装备积分不参与（仅装备商城）`;
+  const d=g('ppDirty');if(d)d.hidden=false;
 }
 async function savePointsPolicy(id){
   /* 装备积分（总平台体系）不进 payload：normalize_update 对缺失键回退到当前值，

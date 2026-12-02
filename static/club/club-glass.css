@@ -401,3 +401,53 @@ body.admin-workspace{background:linear-gradient(125deg,#d4ebdd 0%,#c7e6da 26%,#d
 /* 操作列防截断（2026-12-01 截图走查）：标题列收窄，保证 8 列在 1440 宽内一屏放下。 */
 .admin-workspace .act-tr__title{max-width:250px}
 .admin-workspace .act-tr__thumb{width:56px;flex:none}
+
+/* ===== 2026-12-02 活动积分规则卡 + 套餐团期卡 UX 重排（club 端专属）===== */
+/* —— 积分规则卡 —— */
+#pointsPolicyCard .pp-master{display:flex;align-items:center;gap:10px;padding:13px 16px;margin-top:12px;border:1px solid #d7e5da;border-radius:14px;background:#f2f8f3;cursor:pointer}
+#pointsPolicyCard .pp-master input{width:18px;height:18px;accent-color:#2f6b48;flex:0 0 auto}
+#pointsPolicyCard .pp-master b{font-size:14px;color:#1e3a2a}
+#pointsPolicyCard .pp-master__hint{margin-left:auto;font-size:12px;color:#7b8b84;text-align:right}
+#pointsPolicyCard .pp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px;transition:opacity .15s}
+#pointsPolicyCard .pp-grid.is-off{opacity:.5}
+#pointsPolicyCard .pp-card{border:1px solid #e3ece6;border-radius:14px;padding:13px 16px;background:#fbfdfb;display:flex;flex-direction:column;gap:8px;transition:opacity .15s}
+#pointsPolicyCard .pp-card.is-off{opacity:.55}
+#pointsPolicyCard .pp-card>label{display:flex;align-items:center;gap:9px;font-weight:700;font-size:13px;color:#243b2f;cursor:pointer}
+#pointsPolicyCard .pp-card>label input{width:17px;height:17px;accent-color:#2f6b48;flex:0 0 auto}
+#pointsPolicyCard .pp-card__hint{font-size:12px;color:#7b8b84;line-height:1.55}
+#pointsPolicyCard .pp-cashrow{display:flex;align-items:center;gap:8px;font-size:13px;color:#3d5346;flex-wrap:wrap}
+#pointsPolicyCard .pp-num{width:78px;padding:7px 9px;border:1px solid #d7e0d9;border-radius:9px;text-align:center;font-weight:700;font-size:13px}
+#pointsPolicyCard .pp-num:disabled{background:#f0f3f0;color:#9aab9f}
+#pointsPolicyCard .pp-live{margin-top:12px;padding:11px 15px;border:1px dashed #c4dcc9;border-radius:12px;background:#f1f6ee;font-size:12.5px;color:#3c674c;line-height:1.65}
+#pointsPolicyCard .pp-live b{color:#1e5c3c}
+#pointsPolicyCard .pp-foot{display:flex;align-items:center;gap:14px;margin-top:14px;padding-top:13px;border-top:1px dashed #dde7df}
+#pointsPolicyCard .pp-dirty{color:#b4342a;font-size:12px;font-weight:800}
+/* —— 套餐卡 / 团期行 —— */
+.pkg-card{border:1px solid #e6ece9;border-radius:14px;padding:14px 16px;margin-bottom:12px;background:#fff}
+.pkg-card__head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pkg-card__name{font-size:14px;color:#1e3a2a}
+.pkg-card__ops{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.pkg-card__note{font-size:12px;color:#7b8b84;margin-top:6px;line-height:1.5}
+.pkg-occ-list{margin-top:10px;display:grid;gap:8px}
+.pkg-occ{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border:1px solid #e8efe9;border-radius:12px;background:#fafcfa}
+.pkg-occ__when{flex:1 1 240px;min-width:0;font-weight:600;color:#2c3e37;font-size:13px}
+.pkg-occ__price{color:#1e5c3c;font-size:14.5px;white-space:nowrap}
+.pkg-occ__price i{font-style:normal;font-weight:500;font-size:12px;color:#6d8a79;margin-left:3px}
+.pkg-occ__sold{font-size:12px;font-weight:600;color:#4c6b59;background:#e9f2ec;border-radius:999px;padding:4px 11px;white-space:nowrap}
+.pkg-occ__sold.is-full{color:#a8542f;background:#fdf1e7}
+.pkg-occ__ops{display:flex;gap:6px;margin-left:auto}
+.pkg-occ .act-op{min-height:32px;padding:5px 11px;font-size:12.5px}
+.pkg-addbtn{width:100%;margin-top:10px;border-style:dashed}
+@media (max-width:760px){
+  #pointsPolicyCard .pp-grid{grid-template-columns:1fr}
+  #pointsPolicyCard .pp-master__hint{display:none}
+  .pkg-occ__when{flex-basis:100%}
+  .pkg-occ__ops{margin-left:0}
+}
+/* —— 弹窗操作优化（仅 club 端覆盖 shared 样式）—— */
+.ux-dialog{width:min(640px,100%)}
+.ux-dialog.wide{width:min(880px,100%)}
+.ux-dialog-body{padding-bottom:16px}
+.ux-dt-row input{min-height:46px;font-size:15px;padding:10px 12px}
+.ux-chip{padding:8px 14px;font-size:12.5px;min-height:34px}
+.ux-dialog-foot .btn{min-height:42px;padding:10px 22px;font-size:14px}
