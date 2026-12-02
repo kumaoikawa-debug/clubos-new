@@ -268,9 +268,7 @@ function _render(){
     + '<div class="cp-hero">'
       + (hero?'<img class="cp-hero__img" src="'+esc(hero)+'" alt="'+esc(c.name||'营地')+'"'+_focalStyle((c.focalPoints||[])[CAMP_HERO_IDX]||c.coverFocal)+'>':'<div class="cp-hero__fallback"></div>')
       + '<div class="cp-hero__shade"></div>'
-      + '<div class="cp-hero__rail"><span class="cp-hero__tag">'+CP_ICON.tent+' CAMP · 营地预订</span>'
-      + (CAMP_LIST.length>1?'<select id="campSel" onchange="campOnChange()" class="cp-hero__sel">'+selOpts+'</select>':'')
-      + '</div>'
+      + (CAMP_LIST.length>1?'<div class="cp-hero__rail"><select id="campSel" onchange="campOnChange()" class="cp-hero__sel">'+selOpts+'</select></div>':'')
       /* #835 hero 纯视觉：不再压营地名/slogan 文字（营地名称保留在下方信息卡），保留轮播圆点 */
       + (gallery.length>1?'<div class="cp-hero__dots">'+gallery.map((_,i)=>'<i class="cp-hero__dot '+(i===CAMP_HERO_IDX?'on':'')+'" onclick="campHero('+i+')"></i>').join('')+'</div>':'')
     + '</div>'

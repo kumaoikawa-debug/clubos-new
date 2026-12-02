@@ -317,7 +317,7 @@ window.loadOrders=loadOrders;
 /* ── 二级页栈 ─────────────────────────────────────────────────────────── */
 const meStack=[];
 const SUB_ME={};
-const SUB_ME_TITLE={myregs:'我的订单',member:'会员权益',address:'收货地址',coupons:'优惠券',orders:'商城订单',aftersale:'售后 / 退款',service:'联系我们',about:'关于俱乐部',membercard:'会员信息',pointsmall:'积分商城',pointlogs:'积分明细',invite:'邀请好友',inquiries:'我的咨询'};
+const SUB_ME_TITLE={myregs:'我的订单',member:'会员权益',address:'收货地址',coupons:'优惠券',orders:'商城订单',aftersale:'售后 / 退款',service:'联系我们',about:'关于俱乐部',membercard:'会员信息',pointsmall:'积分商城',pointlogs:'积分明细',gearpointlogs:'装备积分明细',invite:'邀请好友',inquiries:'我的咨询'};
 const SUB_ME_AFTER={};
 function meStackOpen(){return meStack.length>0;}
 function meEnsureStack(){
@@ -1508,8 +1508,8 @@ SUB_ME.membercard=function(){
         <div class="me-mc__bar"><i style="width:${meProgPct()}%"></i></div>
         <div class="me-mc__up">${esc(meUpTip())}</div>
         <div class="me-mc__rows">
-          <div class="me-info__row"><span>可用积分</span><b>${w.clubPoints??0}</b></div>
-          <div class="me-info__row"><span>装备积分</span><b>${w.gearPoints??0}</b></div>
+          <div class="me-info__row" role="button" tabindex="0" onclick="pushMe('pointlogs')" style="cursor:pointer"><span>可用积分明细 ›</span><b>${w.clubPoints??0}</b></div>
+          <div class="me-info__row" role="button" tabindex="0" onclick="pushMe('gearpointlogs')" style="cursor:pointer"><span>装备积分明细 ›</span><b>${w.gearPoints??0}</b></div>
           <div class="me-info__row"><span>已参加活动</span><b>${w.activityCount||0} 场</b></div>
           ${(()=>{const p=mePurchase();return (p.activePurchase)?`<div class="me-info__row"><span>购买会员有效期至</span><b>${esc(String(p.activePurchase.valid_to||'').slice(0,10))}</b></div>`:''})()}
         </div>
@@ -1654,6 +1654,30 @@ SUB_ME_AFTER.pointlogs=async function(){
     }).join('')+`</div>`:empty('还没有积分流水','报名付款后就能看到积分入账');
     box.innerHTML=`<div class="pm-log__sum"><span>当前可用积分</span><b>${bal}</b></div>`+rowsHtml;
   }catch(e){ box.innerHTML=empty('积分明细加载失败',(e&&e.message)||'请稍后再试'); }
+};
+
+/* ── 装备积分明细（2026-12-02）：与俱乐部积分明细同版式，数据源为总平台体系流水
+   GET /api/public/users/{id}/gear-points-ledger 只下发五列流水 + 余额，无后台字段出边界。 */
+SUB_ME.gearpointlogs=function(){ return `<div id="pgLogsBody"><div class="me-empty">正在加载装备积分明细…</div></div>`; };
+SUB_ME_AFTER.gearpointlogs=async function(){
+  const box=document.getElementById('pgLogsBody'); if(!box)return;
+  try{
+    const d=await api(`/api/public/users/${USER}/gear-points-ledger`);
+    const its=(d&&d.items)||[];
+    const bal=Number(d&&d.balance)||0;
+    const CN={earn:'消费获得',redeem:'积分抵扣',spend:'积分抵扣',adjust:'后台调整',manual_adjust:'后台调整',
+              refund_reverse:'退款返还',refund_redeem_return:'退款返还',refund_earn_reverse:'退款冲回',
+              after_sales_marker:'售后标记',after_sales_redeem_return:'售后返还',after_sales_earn_reverse:'售后冲回'};
+    const rowsHtml=its.length?`<div class="pm-log">`+its.map(r=>{
+      const amt=Number(r.amount||0); const plus=amt>=0;
+      const label=CN[r.type]||String(r.note||'积分变动');
+      return `<div class="pm-log__row">
+        <div class="pm-log__tx"><b>${esc(label)}</b><span>${esc(String(r.created_at||'').slice(0,16))}</span></div>
+        <b class="pm-log__amt${plus?' is-plus':''}">${plus?'+':''}${amt}</b>
+      </div>`;
+    }).join('')+`</div>`:empty('还没有装备积分流水','购买装备付款后就能看到积分入账');
+    box.innerHTML=`<div class="pm-log__sum"><span>当前装备积分</span><b>${bal}</b></div>`+rowsHtml;
+  }catch(e){ box.innerHTML=empty('装备积分明细加载失败',(e&&e.message)||'请稍后再试'); }
 };
 async function meRedeemMall(id,title,points){
   if(!(await showConfirm({title:'确认兑换',message:`用 ${points} 活动积分兑换「${title}」？积分一旦兑换不可退回。`})))return;

@@ -4829,6 +4829,20 @@ def public_points_ledger(request:Request,club_id:int,user_id:int|None=None):
                                 ORDER BY id DESC LIMIT 30''',(club_id,uid)))
     return {'items':items}
 
+@app.get('/api/public/users/{user_id}/gear-points-ledger')
+def public_gear_points_ledger(user_id:int):
+    """C 端「装备积分明细」：只返回本人的装备积分流水（只读，最近 30 条）+ 当前余额。
+
+    与俱乐部活动积分（points-ledger，按俱乐部隔离）不同，装备积分是 ClubOS 总平台
+    体系积分（user 全局一份），所以挂在 /api/public/users 下、与 /wallet 同一口径。
+    只下发五列流水 + 余额，绝无后台字段出边界。"""
+    with conn() as c:
+        items=rows(c.execute('''SELECT type,amount,source_type,note,created_at
+                                FROM gear_point_ledger WHERE user_id=?
+                                ORDER BY id DESC LIMIT 30''',(user_id,)))
+        bal=int((c.execute('SELECT balance FROM gear_point_accounts WHERE user_id=?',(user_id,)).fetchone() or [0])[0] or 0)
+    return {'items':items,'balance':bal}
+
 @app.post('/api/public/clubs/{club_id}/points-mall/{item_id}/redeem')
 def public_points_mall_redeem(request:Request,club_id:int,item_id:int,payload:dict=Body(...)):
     user_id=public_user_id(request,payload.get('userId'))
