@@ -2,7 +2,7 @@
 (function(){
  const page=uxPage();
  const platformGroups=[['平台运营',['pdash','clubs','ai-config','api-config','staff']],['商品与供应链',['products','warehouse','supp-po','supp-move','supp-return','an-pending','an-health']],['经营分析',['an-biz']],['交易与履约',['orders','aftersales','commissions']],['财务',['fin-settle','fin-profit','costbom','pksettle']],['营销与会员',['credits-acct','credits-plans','credits-topup','ppoints','pbenefits']]];
-const clubGroups=[['工作空间',['dash','analytics']],['活动经营',['activities','actcats','content-channel','content-recap','content-list','regs-list','regs-refund','execution','points']],['营地经营',['camp']],['客户与会员',['members-list','members-tiers','members-benefits','members-mall']],['装备商城',['mall-overview','mall-products','mall-orders','mall-aftersales','mall-settle']],['信息',['info']],['账户',['settings','settingsHub','staffperms']]];
+const clubGroups=[['工作空间',['dash','analytics']],['活动经营',['activities','actcats','content-channel','content-recap','content-list','regs-list','regs-refund','execution']],['营地经营',['camp']],['客户与会员',['members-list','members-tiers','members-benefits','points','members-mall']],['装备商城',['mall-overview','mall-products','mall-orders','mall-aftersales','mall-settle']],['信息',['info']],['账户',['settings','settingsHub','staffperms']]];
 /* 二级子菜单：入口本身仍在白名单里（analytics 仍是独立视图），子项挂在它下面缩进显示。
    只登记 club 端；platformGroups 保持扁平，共用同一个 enableNavigation 渲染器。 */
 const clubSubmenus={analytics:['order-info']};

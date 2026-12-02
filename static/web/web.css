@@ -695,7 +695,8 @@
 .web-shell .w-ord__hd b,
 .web-shell .w-bnf__hd b,
 .web-shell .w-rdm__hd b,
-.web-shell .occ__main strong{
+.web-shell .occ__main strong,
+.web-shell .occ__day{
   word-break:keep-all;overflow-wrap:break-word;text-wrap:balance;
 }
 
@@ -815,46 +816,59 @@
   min-width:26px;text-align:center;font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;
 }
 
-/* 团期选择：横向滑动卡片（radio 语义保留：role=radio + aria-checked）。
-   竖排长列表在团期多时把报名页拉得很长，且比较价格要上下扫；
-   卡片固定宽横向排，scroll-snap 吸附，一次露出约两张，滑动即可比价。
-   旧的 occ__pick 圆点被右上角的 ✓ 徽标取代。 */
+/* 报名区分区标题（2026-12-02 对标竞品「排期 / 选择项目」标签） */
+.web-shell .bk-sec{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:16px 0 10px}
+.web-shell .bk-sec__t{font-size:12.5px;font-weight:750;color:#33473d}
+.web-shell .bk-sec__n{font-size:11px;color:#9aa69f;font-weight:600}
+/* 套餐区与团期区之间：用户明确要求加大间距 */
+.web-shell .bk-sec--occ{margin-top:22px}
+
+/* 团期卡（2026-12-02 对标竞品排期卡）：类型标签置顶、日期醒目、
+   余位一行、价格与右下角勾选同行；进度条移除（数字已足够判断）。 */
 .web-shell .occ-list{
   display:flex;gap:10px;overflow-x:auto;overscroll-behavior-x:contain;
-  scroll-snap-type:x mandatory;padding:4px 2px 10px;margin:12px 0 4px;
+  scroll-snap-type:x mandatory;padding:4px 2px 10px;margin:0 0 4px;
   scrollbar-width:none;-webkit-overflow-scrolling:touch;
 }
 .web-shell .occ-list::-webkit-scrollbar{display:none}
 .web-shell .occ{
-  position:relative;flex:0 0 62%;min-width:198px;max-width:252px;
-  scroll-snap-align:start;display:flex;flex-direction:column;align-items:stretch;
-  gap:7px;cursor:pointer;background:#fff;padding:13px 14px;
+  position:relative;flex:0 0 62%;min-width:196px;max-width:262px;
+  scroll-snap-align:start;display:flex;flex-direction:column;align-items:flex-start;
+  cursor:pointer;background:#fff;padding:13px 14px 12px;border-radius:16px;
+  border:1.5px solid #e6ebe7;line-height:1.35;
 }
 .web-shell .occ:hover{border-color:#cdd8d0}
 .web-shell .occ:active{background:#fafbfa}
-/* occ__check 绝对定位在右上角，所以标题行必须给它留出空间，
-   否则「标准团/小团」徽标会被 ✓ 圆点盖住（用户截图实测）。 */
-.web-shell .occ__top{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;padding-right:26px}
-.web-shell .occ__top strong{font-size:14px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .web-shell .occ__kind{
-  flex:0 0 auto;font-size:10.5px;font-weight:650;color:#42544d;
-  background:#eef3ef;border-radius:999px;padding:3px 9px;white-space:nowrap;
+  flex:0 0 auto;font-size:10.5px;font-weight:700;color:#1f6f4a;
+  background:#e7f3ec;border-radius:999px;padding:3px 10px;white-space:nowrap;
 }
-.web-shell .occ__sub{font-size:11.5px;color:var(--w-muted)}
-.web-shell .occ__sub em{font-style:normal;color:var(--w-accent);font-weight:600}
-.web-shell .occ__price{font-size:16px;font-weight:800;color:var(--w-accent);white-space:nowrap;margin-top:auto}
+.web-shell .occ__day{font-size:15.5px;font-weight:780;color:#16231c;margin-top:8px;white-space:normal;line-height:1.4;letter-spacing:-.01em}
+.web-shell .occ__seats-t{font-size:11.5px;color:#6f7f76;font-weight:600;margin-top:4px}
+.web-shell .occ__seats-t.is-off{color:#a4ada7}
+.web-shell .occ__foot{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:10px}
+.web-shell .occ__price{font-size:18px;font-weight:800;color:var(--w-accent);white-space:nowrap;line-height:1.1}
 .web-shell .occ__price span{font-size:10.5px;font-weight:600;color:var(--w-muted)}
 .web-shell .occ__check{
-  position:absolute;top:11px;right:11px;width:19px;height:19px;border-radius:999px;
-  border:1.5px solid #c8d1cb;display:grid;place-items:center;font-size:11px;line-height:1;
-  color:transparent;background:#fff;transition:all .15s ease;
+  flex:0 0 auto;width:21px;height:21px;border-radius:999px;
+  border:1.5px solid #c8d1cb;display:grid;place-items:center;font-size:11.5px;line-height:1;
+  color:transparent;background:#fff;transition:transform 140ms ease-out,background-color 140ms ease-out,border-color 140ms ease-out;
 }
-.web-shell .occ.active{border-color:var(--w-brand);background:#f6faf7;box-shadow:0 0 0 1px var(--w-brand)}
+.web-shell .occ.active{border-color:var(--w-brand);background:#f4faf6;box-shadow:0 0 0 2px rgba(31,122,90,.12)}
 .web-shell .occ.active .occ__check{border-color:var(--w-brand);background:var(--w-brand);color:#fff}
-.web-shell .occ.is-full{opacity:.6;cursor:not-allowed}
-.web-shell .occ.is-full:hover{border-color:var(--w-line)}
+.web-shell .occ.is-full{opacity:.62;cursor:not-allowed}
+.web-shell .occ.is-full:hover{border-color:#e6ebe7}
 .web-shell .occ.is-full .occ__price{color:var(--w-muted)}
 .web-shell .occ-hint{text-align:center;font-size:10.5px;color:var(--w-muted);letter-spacing:.5px;margin-bottom:2px}
+.web-shell .booking-card .bk-sub{color:#8d968f;font-size:12px;line-height:1.55;margin:0 0 4px}
+.web-shell .bk-ask-btn{
+  width:100%;display:flex;align-items:center;gap:8px;margin:4px 0 12px;padding:12px 14px;
+  border:1px solid var(--w-line);background:#fff;border-radius:12px;color:#1f2a28;
+  font-size:13px;font-weight:650;cursor:pointer;transition:background-color 140ms ease-out,transform 140ms ease-out;
+}
+.web-shell .bk-ask-btn span{margin-left:auto;color:#9aa59e;font-size:17px;line-height:1}
+.web-shell .bk-ask-btn:active{background:#f6f9f7;transform:scale(.99)}
+@media (prefers-reduced-motion:reduce){.web-shell .bk-ask-btn{transition:none}}
 
 /* 报名人资料改为「点「立即报名」后在弹窗里填写」（2026-11-05 #594）：
    详情页只显示人数摘要，不再常驻铺开姓名/证件表单。这里只是摘要占位卡的样式。 */
@@ -3151,21 +3165,31 @@ textarea.w-co__inp{min-height:64px;resize:vertical;line-height:1.6}
 .w-editorial-more:active{background:var(--w-brand-soft,#eaf3ec)}
 .w-editorial-wrap.is-open .w-editorial-more{margin-top:4px}
 
-/* 2026-11-27 活动自定义套餐：横滑卡片，先选套餐再选团期。
-   2026-12-01：套餐说明直接印在各自卡片的价格下方 —— 卡片自然高度随之撑开，
-   不再额外占一整行「当前套餐说明」；说明两行截断，长文案也不会把卡撑破。 */
-.w-pkgs{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
-.w-pkg{flex:0 0 auto;min-width:132px;max-width:180px;scroll-snap-align:start;border:1px solid var(--line,#e3e8e6);background:#fff;border-radius:12px;padding:10px 12px;text-align:left;cursor:pointer}
-.w-pkg b{display:block;font-size:13px;color:#1f2a28;white-space:nowrap}
-.w-pkg span{display:block;font-size:12px;color:#8a9a90;margin-top:3px;white-space:nowrap}
-.w-pkg__note{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
-  margin-top:6px;padding-top:6px;border-top:1px dashed var(--line,#e3e8e6);
-  font-size:11px;line-height:1.45;font-style:normal;color:#7b8b84}
-.w-pkg.active{border-color:#1f7a5a;background:#f0f8f4;box-shadow:0 0 0 2px rgba(31,122,90,.12)}
-.w-pkg.active b,.w-pkg.active span{color:#1f7a5a}
-.w-pkg.active .w-pkg__note{color:#4f7d68;border-top-color:rgba(31,122,90,.2)}
-/* 团期卡价格下方到「参与人数」原来叠了 occ-list 的 10px+4px 与 w-block 的 18px+16px，
-   实机量出近 48px 空白（用户截图反馈「价格下面空白太多」）。这里只收紧报名卡内部，
-   不影响详情页其它 .w-block 区块。 */
-.web-shell .booking-card .occ-list{padding:4px 2px 6px;margin:18px 0 2px}
+/* 2026-12-02 活动自定义套餐：对标竞品「选择项目」——整行选择条（左勾选 + 名称/说明 + 右侧起价），
+   与小程序 pkg-row 同构；不再横滑小卡。 */
+.web-shell .w-pkgs{display:flex;flex-direction:column;gap:8px;margin:0 0 4px}
+.web-shell .w-pkg{
+  display:flex;align-items:center;gap:11px;width:100%;
+  border:1.5px solid #e6ebe7;background:#fff;border-radius:14px;padding:11px 13px;
+  text-align:left;cursor:pointer;line-height:1.35;
+  transition:border-color 140ms ease-out,background-color 140ms ease-out;
+}
+.web-shell .w-pkg:hover{border-color:#cdd8d0}
+.web-shell .w-pkg__check{
+  flex:0 0 auto;width:20px;height:20px;border-radius:999px;border:1.5px solid #c8d1cb;
+  display:grid;place-items:center;font-size:11px;line-height:1;color:transparent;background:#fff;
+}
+.web-shell .w-pkg__main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.web-shell .w-pkg__main b{font-size:13px;color:#1f2a28;font-weight:700}
+.web-shell .w-pkg__price{flex:0 0 auto;font-size:13px;font-weight:800;color:#7c8b83;white-space:nowrap}
+.web-shell .w-pkg__note{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  font-size:10.5px;line-height:1.4;font-style:normal;color:#7b8b84}
+.web-shell .w-pkg.active{border-color:#1f7a5a;background:#f0f8f4;box-shadow:0 0 0 2px rgba(31,122,90,.12)}
+.web-shell .w-pkg.active .w-pkg__check{border-color:#1f7a5a;background:#1f7a5a;color:#fff}
+.web-shell .w-pkg.active .w-pkg__main b{color:#1f7a5a}
+.web-shell .w-pkg.active .w-pkg__price{color:#1f7a5a}
+.web-shell .w-pkg.active .w-pkg__note{color:#4f7d68}
+/* 团期区分区标题（occSec）已负责套餐→团期的间距（用户要求加大，22px），
+   团期列表紧贴标题即可；这里只收紧列表自身上下留白，不影响详情页其它区块。 */
+.web-shell .booking-card .occ-list{padding:4px 2px 6px;margin:0 0 2px}
 .web-shell .booking-card .w-block{margin-top:13px;padding-top:12px}

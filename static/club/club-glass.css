@@ -123,10 +123,33 @@ body.admin-workspace{background:linear-gradient(125deg,#d4ebdd 0%,#c7e6da 26%,#d
 .act-head__id h2{font-size:19px;line-height:1.3;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .act-head__id .sub{margin-top:3px;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .act-head__id .tag{font-size:10px;padding:2px 7px;vertical-align:1px}
-/* 操作按钮多时有 7 个：给足按钮内边距与行距，让它们自然折成两行，不要让相邻
-   边框挤成一条（2026-11-16 视觉反馈）。窄屏段落 L170 仍会强制整行左对齐。 */
-.act-head__ops{display:flex;gap:10px 12px;flex-wrap:wrap;align-items:center;flex:1 1 420px;max-width:100%;justify-content:flex-end}
-.act-head__ops .btn{padding:8px 14px;font-size:12.5px;border-radius:10px;line-height:1.4;min-height:36px;white-space:nowrap}
+/* 2026-12-02 活动详情操作条：所有按钮同一行，窄屏横向滚动而不换行。
+   删除是破坏性操作，放到末尾并用分隔线隔开，避免和「保存分类」混在一起。 */
+.act-head__ops.act-ops{
+  display:flex;gap:6px;flex-wrap:nowrap;align-items:center;justify-content:flex-start;
+  flex:0 1 auto;min-width:0;max-width:min(100%,760px);
+  padding:6px;margin-top:2px;overflow-x:auto;overscroll-behavior-x:contain;
+  border:1px solid rgba(255,255,255,.72);border-radius:14px;
+  background:rgba(255,255,255,.68);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  box-shadow:0 6px 20px rgba(21,61,40,.05);
+  scrollbar-width:thin;scroll-snap-type:x proximity;
+}
+.act-head__ops.act-ops::-webkit-scrollbar{height:4px}
+.act-head__ops.act-ops::-webkit-scrollbar-thumb{background:#d9e2db;border-radius:999px}
+.act-head__ops.act-ops .btn{
+  flex:0 0 auto;scroll-snap-align:start;
+  padding:8px 13px;font-size:12.5px;border-radius:10px;line-height:1.4;
+  min-height:36px;white-space:nowrap;
+}
+.act-head__ops.act-ops .act-ops__sep{
+  flex:0 0 1px;width:1px;height:22px;margin:0 3px;
+  background:linear-gradient(180deg,transparent,#d7e0d9,transparent);
+}
+.act-head__ops.act-ops .act-ops__danger{
+  color:#b4342a;border-color:rgba(180,52,42,.32);background:rgba(255,255,255,.62);
+}
+.act-head__ops.act-ops .act-ops__danger:hover{background:rgba(255,241,239,.92);border-color:rgba(180,52,42,.5)}
 /* 资料来源 + 版本状态压成一行；空内容不占位 */
 .act-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:7px 0 2px;font-size:11.5px;color:var(--muted)}
 .act-meta:empty{display:none}
@@ -143,7 +166,7 @@ body.admin-workspace{background:linear-gradient(125deg,#d4ebdd 0%,#c7e6da 26%,#d
 .act-cats__label{font-size:12.5px;font-weight:800;color:var(--text);flex:0 0 auto;white-space:nowrap}
 .act-cats__chips{display:flex;gap:8px 10px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
 .act-cats__chips .sub{font-size:11.5px;margin:0}
-.act-cats__save{padding:8px 16px!important;font-size:12.5px!important;border-radius:10px;flex:0 0 auto}
+.act-cats__hint{flex:0 0 auto;font-size:11px;color:var(--muted);white-space:nowrap}
 .act-cats .actcat-pick{padding:6px 12px!important;font-size:12.5px!important;border-radius:999px}
 .act-cats .actcat-pick input{width:13px;height:13px}
 
@@ -169,8 +192,8 @@ body.admin-workspace{background:linear-gradient(125deg,#d4ebdd 0%,#c7e6da 26%,#d
   .admin-workspace .act-head__id{flex:1 1 auto;width:100%;min-width:0}
   .admin-workspace .act-head__id h2,
   .admin-workspace .act-head__id .sub{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;text-overflow:clip}
-  .admin-workspace .act-head__ops{width:100%;justify-content:flex-start;gap:7px}
-  .admin-workspace .act-head__ops .btn{min-height:40px;padding:8px 12px;font-size:12px}
+  .admin-workspace .act-head__ops.act-ops{width:100%;max-width:100%;justify-content:flex-start;flex-wrap:nowrap;gap:6px}
+  .admin-workspace .act-head__ops.act-ops .btn{min-height:40px;padding:8px 12px;font-size:12px}
   /* 锚点导航保持单行横滚，不撑破容器 */
   .admin-workspace .detail-nav{width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
   .admin-workspace .detail-nav__item{min-height:38px}
@@ -178,7 +201,7 @@ body.admin-workspace{background:linear-gradient(125deg,#d4ebdd 0%,#c7e6da 26%,#d
   .admin-workspace .act-cats__row{flex-direction:column;align-items:stretch;gap:8px}
   .admin-workspace .act-cats__chips{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;padding-bottom:4px}
   .admin-workspace .act-cats__chips .actcat-pick{flex:0 0 auto;min-height:36px}
-  .admin-workspace .act-cats__save{align-self:flex-start;min-height:40px}
+  .admin-workspace .act-cats__hint{align-self:flex-start}
   /* 表格：抵消 admin-workspace.css 在 650px 下强制的 nowrap（用同/更高特异性 + 靠后加载） */
   .admin-workspace .view .table th,
   .admin-workspace .view .table td{white-space:normal;overflow-wrap:anywhere;padding:8px 6px;font-size:12px}
@@ -276,14 +299,24 @@ body.admin-workspace{background:linear-gradient(125deg,#d4ebdd 0%,#c7e6da 26%,#d
   transition:border-color 140ms ease-out,background-color 140ms ease-out;
 }
 .admin-workspace .act-cover.is-over{border-color:#2c755e;background:#eef7f2}
+/* 2026-12-02 封面统一竖版（用户反馈）：封面实际用于三处 —— 小程序首页轮播（竖）、
+   活动瀑布流头图（竖）、详情页顶图（横，由竖版自动取景横条）。上传裁剪统一 3:4，
+   缩略图随之改竖版，避免横竖混裁。 */
 .admin-workspace .act-cover__thumb{
-  width:160px;height:90px;flex:0 0 160px;border-radius:12px;
+  width:126px;height:168px;flex:0 0 126px;border-radius:12px;
   background:#edf3f1 center/cover no-repeat;
   display:flex;align-items:center;justify-content:center;
   color:#6b8a7b;font-size:12px;
 }
 .admin-workspace .act-cover__thumb.has{border:1px solid #dce7df}
-.admin-workspace .act-cover__ops{display:flex;flex-direction:column;gap:8px;min-width:220px}
+/* 2026-12-02 操作按钮改一横排（用户反馈竖排占宽）：按钮横向排列可换行，
+   底部提示独占一行。 */
+.admin-workspace .act-cover__ops{
+  display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;
+  flex:1 1 260px;min-width:220px;
+}
+.admin-workspace .act-cover__ops .btn{flex:0 0 auto}
+.admin-workspace .act-cover__ops .sub{flex:1 1 100%;margin-top:0}
 @media (prefers-reduced-motion:reduce){
   .admin-workspace .act-cover{transition:none}
 }

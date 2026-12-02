@@ -1784,7 +1784,7 @@ currentPkg=0;const _pkgs=(a.packages||[]).filter(p=>(p.occurrences||[]).length);
 /* 参加人默认带一位：付款人自己（relationToPayer=本人）。
    证件类型默认「身份证」—— 绝大多数参加人是大陆居民；不是的话号码格式校验会
    逼着顾客把类型换成护照/台胞证等（号码按类型校验，选错类型过不去）。 */
-bookingParticipants=[{name:PAYER_NAME,phone:PAYER_PHONE,relationToPayer:'本人',idType:'身份证',idNumber:'',emergencyContactName:'',emergencyContactPhone:''}];const listEl=$('#activityList');if(listEl)listEl.style.display='none';if($('#publicActivities'))$('#publicActivities').style.display='';$('#publicDetail').innerHTML=`<button class="w-back" type="button" onclick="backList()">${WI.back}返回活动</button><div class="w-detailhero${a.cover?'':' is-fallback'}">${a.cover?`<img src="${esc(a.cover)}" alt="">`:''}<div class="w-detailhero__cap"><h2>${esc(a.title)}</h2><div class="w-detailhero__meta"><span>${esc(a.location||'户外')}</span>${a.event_date?`<span>${esc(a.event_date)}</span>`:''}<span>${priceHtml(a.price,{unit:' / 人',pending:a.priceFrom==='pending'})}</span></div></div></div><div class="w-editorial-wrap" id="wEditorial"><div class="public-editorial">${renderPromo(a.detail,a.activityMaster,{hideButton:true})}</div><button type="button" class="w-editorial-more" onclick="toggleEditorial(this)">展开全文</button></div>${renderInfoStack(a.activityMaster,{gear:a.gearRecommendations,canBuy:true,skip:infoStackSkip(a.detail,a.activityMaster)})}${leadersHtml(a)}${bookingHtml(a)}${tripGuideHtml(a)}${refundPolicyHtml(a)}${participantPolicyHtml(a)}${noticesHtml(a)}${disclaimerHtml(a)}`;window.scrollTo(0,0);paintPaxSummary();await loadActivityVouchers();await refreshQuote()}
+bookingParticipants=[{name:PAYER_NAME,phone:PAYER_PHONE,relationToPayer:'本人',idType:'身份证',idNumber:'',emergencyContactName:'',emergencyContactPhone:''}];const listEl=$('#activityList');if(listEl)listEl.style.display='none';if($('#publicActivities'))$('#publicActivities').style.display='';$('#publicDetail').innerHTML=`<button class="w-back" type="button" onclick="backList()">${WI.back}返回活动</button><div class="w-detailhero${a.cover?'':' is-fallback'}">${a.cover?`<img src="${esc(a.cover)}" alt="">`:''}<div class="w-detailhero__cap"><h2>${esc(a.title)}</h2><div class="w-detailhero__meta"><span>${esc(a.location||'户外')}</span></div></div></div><div class="w-editorial-wrap" id="wEditorial"><div class="public-editorial">${renderPromo(a.detail,a.activityMaster,{hideButton:true})}</div><button type="button" class="w-editorial-more" onclick="toggleEditorial(this)">展开全文</button></div>${renderInfoStack(a.activityMaster,{gear:a.gearRecommendations,canBuy:true,skip:infoStackSkip(a.detail,a.activityMaster)})}${leadersHtml(a)}${bookingHtml(a)}${tripGuideHtml(a)}${refundPolicyHtml(a)}${participantPolicyHtml(a)}${noticesHtml(a)}${disclaimerHtml(a)}`;window.scrollTo(0,0);paintPaxSummary();await loadActivityVouchers();await refreshQuote()}
 /* 回到活动列表。两个入口共用：详情页的「返回活动」、底部「活动」tab。 */
 function showActivityList(){
   const l=$('#activityList');if(l)l.style.display='block';
@@ -2491,7 +2491,7 @@ function bookingHtml(a){
     <div id="paxSummary" class="w-pax-summary"></div>
     <div class="w-block__foot">${paxFootText(pp,maxPax,cur)}</div>
     <input type="hidden" id="participantCount" value="${cur}"></div>`;
-  return `<div class="booking-card" id="bookingCard"><div class="eyebrow">BOOK THIS TRIP</div><h2 style="margin:6px 0 2px">选择团期</h2><div id="pkgArea">${pkgAreaHtml(a)}</div><div class="occ-list" id="occList" role="radiogroup" aria-label="选择团期">${occListHtml(a)}</div><div id="occHint">${currentBookingOccurrences(a).length>2?'<div class="occ-hint">← 左右滑动查看全部团期 →</div>':''}</div>${participantArea}${benefitArea}${pointArea}<button type="button" onclick="routeAsk()" style="width:100%;margin:4px 0 12px;padding:12px;border:1px solid var(--line,#e3e8e6);background:#fff;border-radius:12px;color:#1f2a28;font-weight:600;cursor:pointer">有疑问？先咨询这条线路</button><div class="quote-box" id="quoteBox"><div class="sub" style="color:#b8c8c2">正在计算…</div></div><button class="w-submit" type="button" onclick="signupNow()"${currentOcc?'':' disabled'}><span>${currentOcc?'立即报名':'暂无可报名团期'}</span><b id="payHint">—</b></button></div>`
+  return `<div class="booking-card" id="bookingCard"><div class="eyebrow">BOOK THIS TRIP</div><h2 style="margin:6px 0 2px">选择团期</h2><div class="bk-sub">先选套餐，再选出发日期；价格以所选团期为准。</div><div id="pkgArea">${pkgAreaHtml(a)}</div>${occSecHtml(a)}<div class="occ-list" id="occList" role="radiogroup" aria-label="选择团期">${occListHtml(a)}</div><div id="occHint">${currentBookingOccurrences(a).length>2?'<div class="occ-hint">← 左右滑动查看全部团期 →</div>':''}</div>${participantArea}${benefitArea}${pointArea}<button type="button" class="bk-ask-btn" onclick="routeAsk()">💬 有疑问？先咨询这条线路 <span>›</span></button><div class="quote-box" id="quoteBox"><div class="sub" style="color:#b8c8c2">正在计算…</div></div><button class="w-submit" type="button" onclick="signupNow()"${currentOcc?'':' disabled'}><span>${currentOcc?'立即报名':'暂无可报名团期'}</span><b id="payHint">—</b></button></div>`
 }
 /* 团期卡：横向滑动的竖版卡片。竖排长列表在团期一多时把报名页拉得很长，
    而且「哪天 / 多少钱」要上下扫着比；卡片固定宽、一次并排露出两张左右，
@@ -2518,21 +2518,28 @@ function currentBookingOccurrences(a){
   const p=pkgs.find(x=>Number(x.id)===Number(currentPkg))||pkgs[0];
   return (p&&p.occurrences)||[];
 }
-/* 2026-12-01：套餐说明（note）改为直接印在各自卡片的价格下方。
-   过去只在卡片外面挂一行「当前套餐说明」，而且用 `||p.isDefault` 取备注 ——
-   默认套餐永远抢先返回，切到 B 套餐仍显示 A 的说明；卡片本身又空着一截。
-   现在每个卡片各带各的说明，既解决「备注没显示」，也把价格下方的空白利用起来。 */
+/* 2026-12-02 对标竞品重设计：套餐改整行选择条（左勾选 + 名称/说明 + 右侧起价），
+   并在套餐区 / 团期区各加分区标题；两区之间由 .bk-sec--occ 的 22px 上边距拉开
+   （用户明确要求加大间距）。 */
 function pkgAreaHtml(a){
   a=a||currentAct;
   const pkgs=(a.packages||[]).filter(p=>(p.occurrences||[]).length);
   if(!pkgs.length)return '';
-  return `<div class="w-pkgs" role="radiogroup" aria-label="选择活动套餐">${pkgs.map(p=>{
+  const rows=pkgs.map(p=>{
     const on=Number(currentPkg)===Number(p.id)||(!currentPkg&&p.isDefault);
     const price=Math.min(...(p.occurrences||[]).map(o=>Number(o.price||0)).filter(v=>v>0));
     const note=String(p.note||'').trim();
     const noteHtml=note?'<em class="w-pkg__note">'+esc(note)+'</em>':'';
-    return `<button type="button" class="w-pkg${on?' active':''}" data-pkg="${p.id}" role="radio" aria-checked="${on?'true':'false'}" onclick="selectPackage(${p.id},this)"><b>${esc(p.name||'套餐')}</b><span>${isFinite(price)&&price>0?'¥'+price.toLocaleString('zh-CN')+' 起':'价格待定'}</span>${noteHtml}</button>`;
-  }).join('')}</div>`;
+    return `<button type="button" class="w-pkg${on?' active':''}" data-pkg="${p.id}" role="radio" aria-checked="${on?'true':'false'}" onclick="selectPackage(${p.id},this)"><span class="w-pkg__check" aria-hidden="true">✓</span><span class="w-pkg__main"><b>${esc(p.name||'套餐')}</b>${noteHtml}</span><span class="w-pkg__price">${isFinite(price)&&price>0?'¥'+price.toLocaleString('zh-CN')+' 起':'价格待定'}</span></button>`;
+  }).join('');
+  return `<div class="bk-sec"><span class="bk-sec__t">第一步 · 选择套餐</span><span class="bk-sec__n">${pkgs.length} 个可选</span></div><div class="w-pkgs" role="radiogroup" aria-label="选择活动套餐">${rows}</div>`;
+}
+/* 团期区分区标题：切套餐后团期数量会变，所以单独放一个可刷新的容器。 */
+function occSecHtml(a){
+  a=a||currentAct;
+  const hasPkgs=!!((a.packages||[]).filter(p=>(p.occurrences||[]).length).length);
+  const n=currentBookingOccurrences(a).length;
+  return `<div class="bk-sec bk-sec--occ" id="occSec"><span class="bk-sec__t">${hasPkgs?'第二步 · 选择团期':'选择团期'}</span><span class="bk-sec__n">${n} 期</span></div>`;
 }
 function occListHtml(a){
   const list=currentBookingOccurrences(a);
@@ -2545,6 +2552,8 @@ window.selectPackage=function(id,el){
   const pa=document.getElementById('pkgArea'),ol=document.getElementById('occList');
   if(pa)pa.innerHTML=pkgAreaHtml();
   if(ol)ol.innerHTML=occListHtml();
+  const occSec=document.getElementById('occSec');
+  if(occSec)occSec.outerHTML=occSecHtml();
   const hint=document.getElementById('occHint');
   if(hint)hint.innerHTML=currentBookingOccurrences().length>2?'<div class="occ-hint">← 左右滑动查看全部团期 →</div>':'';
   const btn=document.querySelector('#bookingCard .w-submit');
@@ -2562,11 +2571,15 @@ function occCard(o,i){
   const raw=String(o.label||o.start_at||'待定');
   const parts=raw.split('·').map(s=>s.trim()).filter(Boolean);
   const day=parts[0]||raw, kind=parts.slice(1).join(' · ');
+  const cap=Math.max(1,Number(o.capacity||0)), left=Math.max(0,Number(o.remaining||0));
+  const seatText=gone?'已出发':(full?'名额已满':`余 ${left} / ${cap} 位`);
+  /* 2026-12-02 对标竞品排期卡：类型标签置顶、日期醒目、余位一行、
+     价格与右下角勾选同行；去掉进度条（数字本身已足够判断）。 */
   return `<div class="occ${on?' active':''}${blocked?' is-full':''}" data-occ="${o.id}"${blocked?'':' onclick="selectOcc('+o.id+',this)"'} tabindex="${blocked?'-1':'0'}" role="radio" aria-checked="${on?'true':'false'}" aria-disabled="${blocked?'true':'false'}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();if(!${blocked})this.click()}">
-    <div class="occ__top"><strong>${esc(day)}</strong>${kind?`<span class="occ__kind">${esc(kind)}</span>`:''}</div>
-    <div class="occ__sub">${gone?'<em>已出发</em>':full?'<em>已满</em>':`剩余 ${o.remaining} / ${o.capacity} 个名额`}</div>
-    <div class="occ__price">${priceHtml(o.price,{unit:' / 人'})}</div>
-    <span class="occ__check" aria-hidden="true">✓</span>
+    ${kind?`<span class="occ__kind">${esc(kind)}</span>`:''}
+    <strong class="occ__day">${esc(day)}</strong>
+    <span class="occ__seats-t${blocked?' is-off':''}">${esc(seatText)}</span>
+    <span class="occ__foot"><span class="occ__price">${priceHtml(o.price,{unit:' / 人'})}</span><span class="occ__check" aria-hidden="true">✓</span></span>
   </div>`;
 }
 function refundPolicyBrief(p){
