@@ -17295,6 +17295,31 @@ def public_camp_quote(club_id:int,payload:dict=Body(...)):
         _camp_expire_stale(c,club_id)
         q,q_lines,_=_camp_build_quote(c,club_id,payload)
         out=_camp_public_quote(q)
+        # UI11-4（2026-12-02）：确认订单页下发「可用优惠券」清单 —— 与结算同一套
+        # eligible_vouchers(kind='camp') 过滤（适用范围/有效期/经营主体），保证
+        # 「列表里能选的券，报价一定抵得掉」，不会出现显示可用、下单被拒。
+        out['availableVouchers']=[]
+        try:
+            _uid=int(payload.get('userId') or 0)
+            if _uid and float(q.get('payable') or 0)>0:
+                _elig=benefit_engine.eligible_vouchers(
+                    c,user_id=_uid,club_id=club_id,kind='camp',
+                    context=camp_pricing._scope_context(q_lines))
+                # 门槛高于本单应付的券不下发，避免用户选了才被 409
+                _payable=float(q.get('payable') or 0)
+                out['availableVouchers']=[{
+                    'voucherCode':x.get('voucher_code') or '',
+                    'title':x.get('title') or '优惠券',
+                    'mode':x.get('mode') or 'fixed',
+                    'cashValue':float(x.get('cash_value') or 0),
+                    'discountPercent':int(x.get('discount_percent') or 0),
+                    'thresholdAmount':float(x.get('threshold_amount') or 0),
+                    'validTo':str(x.get('valid_to') or '')[:10],
+                } for x in (_elig or [])
+                  if not (float(x.get('threshold_amount') or 0)>0
+                          and float(x.get('threshold_amount') or 0)>_payable)]
+        except Exception:
+            out['availableVouchers']=[]
         # V3：营地报价也下发同一份营销快照；赠品份数与成交发放一致。
         try:
             _cctx=_campaign_context_for_camp(c,club_id,payload.get('userId'),q,q_lines)

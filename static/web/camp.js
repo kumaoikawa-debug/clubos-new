@@ -397,6 +397,9 @@ function _pitchesHtml(){
    #824 小站商品不显示库存 / 计价单位 / 场地尺寸等仓储或营位字段 —— 与营位商品明确区分。 */
 /* #822：租赁商品价格按老板自定义的计费项走 —— 卡片上显示第一项（最低价优先）与它的单位。 */
 function _rentalPlansOf(x){return (x&&Array.isArray(x.pricing)&&x.pricing.length)?x.pricing:null;}
+/* 2026-12-02 UI11-2：计费项名称三端统一 —— 空 / 纯数字 / 旧兜底字面「租金」一律回落「按 + 单位」。 */
+function _planName(x){const s=String(x&&x.name||'').trim();
+  return (s&&!/^\d+$/.test(s)&&s!=='租金')?s:('按'+String(x&&x.unitLabel||'天'));}
 function _shopPriceUnit(kind,x){
   if(kind!=='rental')return '';
   const pl=_rentalPlansOf(x);
@@ -644,7 +647,7 @@ function _detailSpecs(d){
   }else if(d.kind==='rental'){
     /* #822：老板自定义了计费项就逐条列出来，别再只写一个「日租金」。 */
     const pl=_rentalPlansOf(d);
-    if(pl) pl.forEach(x=>rows.push([x.name||'租金','¥'+_money(x.price)+' / '+(x.unitLabel||'天')]));
+    if(pl) pl.forEach(x=>rows.push([_planName(x),'¥'+_money(x.price)+' / '+(x.unitLabel||'天')]));
     else rows.push(['日租金','¥'+_money(d.dailyPrice)+' / 天']);
     rows.push(['押金','¥'+_money(d.deposit)+' · 离营退还'],
       ['可租数量',(d.stock||0)+' 件'],['租期',_isDayUse()?'当天':(_nights()+' 晚')]);
@@ -675,7 +678,7 @@ function _rentalPlanBlock(plans){
   const p=plans[i]||{};
   return '<div class="cp-dt__block"><h3>计费方式</h3>'
     +'<div class="cp-plans">'+plans.map((x,j)=>'<button type="button" class="cp-plan'+(j===i?' on':'')+'" onclick="campPickPlan('+j+')">'
-      +'<b>'+esc(x.name||'租金')+'</b><span>¥'+_money(x.price)+' / '+esc(x.unitLabel||'天')+'</span></button>').join('')+'</div>'
+      +'<b>'+esc(_planName(x))+'</b><span>¥'+_money(x.price)+' / '+esc(x.unitLabel||'天')+'</span></button>').join('')+'</div>'
     +'<div class="cp-planqty"><span>租赁数量</span>'
       +'<button type="button" onclick="campPlanUnits(-1)">−</button><b id="dtPlanQty">'+CAMP_DETAIL_UNITS+'</b>'
       +'<button type="button" onclick="campPlanUnits(1)">＋</button><em id="dtPlanUnit">'+esc(p.unitLabel||'天')+'</em></div>'
@@ -948,7 +951,7 @@ function _addToCart(kind,id,qty,opts){
     if(newQty>cap){_cpToast('库存仅剩 '+cap+' 件');return false;}
     if(exist){exist.qty=newQty;exist.deposit=isR?Number(x.deposit||0)*newQty:0;}
     else CAMP_CART.push({kind:kind,id:id,title:x.name||'商品',coverUrl:_safeUrl(x.coverUrl||x.cover_url),coverFocal:x.coverFocal||null,
-      spec:(isR&&plan)?((plan.name||'租金')+' · '+units+(plan.unitLabel||'天')):(x.description||x.subtitle||''),
+      spec:(isR&&plan)?(_planName(plan)+' · '+units+(plan.unitLabel||'天')):(x.description||x.subtitle||''),
       unitLabel:isR?(plan?('/'+plan.unitLabel):'/天'):'/件',unitPrice:unit,qty:qty,
       planIdx:planIdx,units:units,
       days:Math.max(1,_nights()),checkIn:isR?CAMP_IN:'',checkOut:isR?(_isDayUse()?_add(CAMP_IN,1):CAMP_OUT):'',

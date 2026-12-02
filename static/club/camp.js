@@ -1186,9 +1186,12 @@ const CA_RENTAL_UNITS=[{u:'hour',t:'小时'},{u:'halfday',t:'半天'},{u:'day',t
 let CA_RENTAL_PLANS=[];
 function _rentalPlanRows(){
   if(!CA_RENTAL_PLANS.length)return '<div class="ca-plans__empty">还没有自定义计费项 —— 留空时按上面的「日租金」按天计费。</div>';
+  /* 2026-12-02 UI11-2：名称框此前被 .ca-field input{width:100%} 挤成小方块看不清，
+     补一行表头说明「计费项名称 / 价格」，placeholder 也写得更明确。 */
   return CA_RENTAL_PLANS.map((p,i)=>`<div class="ca-plan" data-i="${i}">
+    ${i===0?'<div class="ca-plan__legend"><span>计费项名称（顾客在 C 端看到的计费方式名）</span><span>价格（元）</span></div>':''}
     <div class="ca-plan__row">
-      <input class="ca-plan__name" value="${esc(p.name||'')}" maxlength="20" placeholder="计费项目，如 帐篷 / 睡袋" oninput="caPlanSet(${i},'name',this.value)">
+      <input class="ca-plan__name" value="${esc(p.name||'')}" maxlength="20" placeholder="如「按小时」「全天票」" oninput="caPlanSet(${i},'name',this.value)">
       <span class="ca-plan__yen">¥</span>
       <input class="ca-plan__price" type="number" min="0" step="0.01" value="${Number(p.price||0)}" oninput="caPlanSet(${i},'price',this.value)">
       <button type="button" class="ca-mini del" title="删除该计费项" onclick="caPlanDel(${i})">删</button>
@@ -1212,9 +1215,14 @@ window.caPlanSetUnit=function(i,u){
 window.caPlanDel=function(i){ CA_RENTAL_PLANS.splice(i,1); _renderRentalPlans(); };
 window.caPlanAdd=function(){ CA_RENTAL_PLANS.push({name:'',price:0,unit:'hour'}); _renderRentalPlans(); };
 function _readRentalPlans(){
+  /* 2026-12-02 UI11-2：名称为空或纯数字（此前名称框被挤扁、用户随手填的）时，
+     统一回落成「按 + 时间单位」（按小时 / 按天 / 按次…），三端显示一致。 */
+  const _pn=(n,u)=>{const s=String(n||'').trim();
+    if(s && !/^\d+$/.test(s))return s.slice(0,20);
+    const t=(CA_RENTAL_UNITS.find(x=>x.u===u)||{t:'天'}).t;return '按'+t;};
   return CA_RENTAL_PLANS
     .filter(p=>p&&(String(p.name||'').trim()||Number(p.price||0)>0))
-    .map(p=>({name:String(p.name||'').trim().slice(0,20)||'租金',
+    .map(p=>({name:_pn(p.name,p.unit),
               price:Math.max(0,Number(p.price||0)),
               unit:CA_RENTAL_UNITS.some(x=>x.u===p.unit)?p.unit:'hour'}));
 }

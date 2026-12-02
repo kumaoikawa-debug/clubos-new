@@ -315,7 +315,14 @@
 .ca-plans__empty{font-size:12px;color:#8a9a90;padding:10px 12px;border:1px dashed #dbe3dc;border-radius:10px;background:#fbfcfb}
 .ca-plan{border:1px solid #e3e8e3;border-radius:12px;padding:10px 12px;background:#fbfcfb}
 .ca-plan__row{display:flex;align-items:center;gap:8px}
-.ca-plan__name{flex:1;min-width:0;border:1px solid #dbe3dc;border-radius:9px;padding:8px 10px;font-size:13px;background:#fff}
+/* 2026-12-02 修复：弹窗里 `.ca-field input{width:100%}`（0,1,1）会压过这里的单类选择器，
+   导致价格框被撑满、名称框被挤成小方块看不出来是干嘛的。提升选择器优先级并补表头。 */
+.ca-plans .ca-plan__name{flex:1 1 auto;width:auto;min-width:0;border:1px solid #dbe3dc;border-radius:9px;padding:8px 10px;font-size:13px;background:#fff}
+.ca-plans .ca-plan__price{width:110px;flex:0 0 110px;border:1px solid #dbe3dc;border-radius:9px;padding:8px 9px;font-size:13px;background:#fff}
+.ca-plan__legend{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.ca-plan__legend span{font-size:11px;color:#8a9a90;font-weight:600}
+.ca-plan__legend span:first-child{flex:1 1 auto}
+.ca-plan__legend span:last-child{width:110px;flex:0 0 110px;text-align:left}
 .ca-plan__name:focus,.ca-plan__price:focus{outline:0;border-color:#2f6b48;box-shadow:0 0 0 2px rgba(47,107,72,.12)}
 .ca-plan__yen{font-size:12.5px;color:#6b7a70}
 .ca-plan__price{width:96px;border:1px solid #dbe3dc;border-radius:9px;padding:8px 9px;font-size:13px;background:#fff}
