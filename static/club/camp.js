@@ -34,6 +34,8 @@ let CA_CAMP_ID=0;               // 工作台当前营地（列表与房态共用
 let CA_START='',CA_END='';      // tape chart 日期窗口
 let CA_AVAIL=null,CA_BOOKINGS=[];
 let CA_SEL=new Set(),CA_MULTI=false,CA_SEARCH='',CA_OV=null,CA_ROWS_FN=null;
+/* UI15：房态日历默认展开每个营位的实体单元子行；CA_EXPAND_INIT 保证「首次展开、之后尊重老板手动收起」。 */
+let CA_EXPAND=new Set(),CA_EXPAND_INIT=false;
 
 /* ── 小工具 ─────────────────────────────────────────────────────────────── */
 function _localDate(d){const z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());}
@@ -168,7 +170,7 @@ window.campTab=async function(t){
     if(box)box.innerHTML='<div class="ca-empty">加载失败：'+esc(e.message||'')+'</div>';
   }}
 };
-window.caSetCamp=async function(v){CA_CAMP_ID=Number(v)||0;CA_SEL.clear();await campTab(CAMP_TAB);};
+window.caSetCamp=async function(v){CA_CAMP_ID=Number(v)||0;CA_SEL.clear();CA_EXPAND.clear();CA_EXPAND_INIT=false;await campTab(CAMP_TAB);};
 window.caReload=async function(){await _loadCamps();await campTab(CAMP_TAB);toast('已刷新');};
 
 /* ===================== 工作台：KPI + tape chart ===================== */
@@ -181,6 +183,50 @@ async function _refreshChartData(){
     api(`/api/club/${CLUB}/camp-bookings?${q}`,{cache:'no-store'}).catch(()=>[])
   ]);
   CAMP_PITCHES=p||[];CA_AVAIL=a||{pitches:[]};CA_BOOKINGS=b||[];
+  if(!CA_EXPAND_INIT){CA_EXPAND=new Set((CA_AVAIL.pitches||[]).map(x=>Number(x.pitchId)));CA_EXPAND_INIT=true;}
+}
+/* ═══ UI15 单元级日历数据层 ═══
+   与后端 _camp_units_left / club_pitch_units 完全同口径：
+   · 有效预订 = paid / checked_in，或 pending 且落在 30 分钟支付窗口内；
+   · 日间营只看 check_in 当天，过夜营看 [check_in, check_out)；
+   · 已分配单元按 assigned_units_json 落位；老数据未分配且 qty=1 时保守归到首个单元
+     （与后端 units 接口一致）；qty>1 的未分配老单进「未分配单元」行，绝不凭空摊到某个实体单元上。
+   数据源就是已加载的 CA_AVAIL + CA_BOOKINGS，不额外发 N 个请求。 */
+function _caLive(b){
+  const st=String(b.status||'');
+  if(st==='paid'||st==='checked_in')return true;
+  if(st!=='pending')return false;
+  const t=String(b.created_at||b.createdAt||'');
+  if(!t)return true;
+  const ms=Date.parse(t.replace(' ','T')+(/(Z|[+-]\d\d:?\d\d)$/.test(t)?'':'Z'));
+  return !isNaN(ms)&&(Date.now()-ms)<=30*60*1000;
+}
+function _caHit(b,d){
+  const ci=String(b.check_in||b.checkIn||''),co=String(b.check_out||b.checkOut||ci);
+  if(Number(b.is_day_use||b.isDayUse))return ci===d;
+  return !!ci&&ci<=d&&d<co;
+}
+function _caUnitCodes(p){
+  const a=(p.unitCodes||[]).map(x=>String(x||'').trim()).filter(Boolean);
+  return a.length?a:[String(p.code||'U')+'-01'];
+}
+function _caUnitsMap(){
+  const out={};
+  (CA_AVAIL.pitches||[]).forEach(p=>{
+    const pid=Number(p.pitchId),codes=_caUnitCodes(p),days=(p.days||[]).map(d=>d.day);
+    const units={};codes.forEach(c=>units[c]={});units.__unassigned={};
+    (CA_BOOKINGS||[]).forEach(b=>{
+      if(Number(b.pitch_id||b.pitchId)!==pid||!_caLive(b))return;
+      const hit=days.filter(d=>_caHit(b,d));
+      if(!hit.length)return;
+      let au=_jarr(b.assigned_units_json||b.assignedUnitsJson).map(x=>String(x||'').trim()).filter(c=>codes.includes(c));
+      if(!au.length&&Math.max(1,Number(b.qty||1))===1)au=[codes[0]];
+      if(!au.length)au=['__unassigned'];
+      hit.forEach(d=>au.forEach(c=>{(units[c][d]=units[c][d]||[]).push(b);}));
+    });
+    out[pid]={codes,units,days};
+  });
+  return out;
 }
 function _kpiHtml(){
   const today=_today(),active=CAMP_PITCHES.filter(p=>p.status==='active').length;
@@ -201,6 +247,22 @@ function _kpiHtml(){
     ${kpi('warm','待支付',pending,'单','30 分钟后自动释放房态',CA_ICON.clock)}
   </div>`;
 }
+/* UI15：一个实体单元一行，格子里的「已订」直接带出预订人；点格子打开订单详情。 */
+function _caUnitRow(p,code,u,days,today){
+  const dayMap=u.units[code]||{},busyDays=Object.keys(dayMap).length;
+  const label=code==='__unassigned'?'未分配单元（历史单）':code;
+  const cells=days.map(d=>{
+    const list=dayMap[d]||[],md=(p.days||[]).find(x=>x.day===d)||{};
+    const st=list.length?'bk':md.status==='blocked'?'bl':'av';
+    const who=list.length?(list.length===1?String(list[0].guest_name||list[0].guestName||('订单 #'+(list[0].camp_order_id||list[0].id))):list.length+' 笔预订'):'';
+    const txt=list.length?'已订':st==='bl'?'封锁':'空闲';
+    return `<td><button type="button" class="ca-cell is-unit ${st} ${d===today?'today-col':''}"
+      title="${esc(label)} · ${d} · ${list.length?esc(who)+' · 点击查看订单详情':txt}"
+      onclick="caUnitCell(${Number(p.pitchId)},'${encodeURIComponent(code)}','${d}')">${txt}<span class="who">${esc(who)}</span></button></td>`;
+  }).join('');
+  const sub=code==='__unassigned'?'旧单未指定编号 · 点格子看详情':(busyDays?'已订 '+busyDays+' 天':'当前窗口空闲');
+  return `<tr class="ca-unitrow"><td class="ca-rowh ca-rowh--u"><span class="ca-rowh__code">${esc(label)}</span><small>${sub}</small></td>${cells}</tr>`;
+}
 function _chartHtml(){
   const pitches=CA_AVAIL.pitches||[];
   if(!pitches.length)return `<div class="ca-empty"><b>还没有可展示的房态</b>请先在「营位管理」里为当前营地新增营位。</div>`;
@@ -211,6 +273,7 @@ function _chartHtml(){
     const dt=new Date(d+'T00:00:00');
     return `<th class="${d===today?'today':''}">${d.slice(5).replace('-','/')}<small>周${wk[dt.getDay()]}</small></th>`;
   }).join('');
+  const umap=_caUnitsMap();
   const rows=pitches.map(p=>{
     const cells=(p.days||[]).map(dd=>{
       const st=dd.status==='booked'?'bk':dd.status==='blocked'?'bl':'av';
@@ -220,12 +283,18 @@ function _chartHtml(){
         data-key="${key}" title="${esc(p.name)} · ${dd.day} · ${label} · ¥${dd.price}"
         onclick="caCell(${p.pitchId},'${dd.day}','${dd.status}')">¥${dd.price}<span>${label}</span></button></td>`;
     }).join('');
-    return `<tr><td class="ca-rowh">${esc(p.name||'营位')}<small>${esc(p.code||'')} · ${_typeName(p.pitchType)}${Number(p.unitQty||1)>1?(' · '+p.unitQty+' 个'):''}</small><button type="button" class="ca-mini" style="margin-top:4px" onclick="caOpenUnits(${p.pitchId},'${days[0]||''}','${days[days.length-1]||''}')">单元情况</button></td>${cells}</tr>`;
+    const pid=Number(p.pitchId),u=umap[pid]||{codes:[],units:{}};
+    const extra=Object.keys(u.units.__unassigned||{}).length?['__unassigned']:[];
+    const unitRows=CA_EXPAND.has(pid)?[...u.codes,...extra].map(code=>_caUnitRow(p,code,u,days,today)).join(''):'';
+    return `<tr class="ca-pitchrow"><td class="ca-rowh">${esc(p.name||'营位')}<small>${esc(p.code||'')} · ${_typeName(p.pitchType)}${Number(p.unitQty||1)>1?(' · '+p.unitQty+' 个'):''}</small>
+      <span class="ca-rowh__acts"><button type="button" class="ca-mini" onclick="caTogglePitch(${pid})">${CA_EXPAND.has(pid)?'▴ 收起单元':'▾ 展开单元'}</button>
+      <button type="button" class="ca-mini" onclick="caOpenUnits(${p.pitchId},'${days[0]||''}','${days[days.length-1]||''}')">单元占用 / 改派</button></span></td>${cells}</tr>${unitRows}`;
   }).join('');
   return `<div class="ca-legend">
       <span><i class="av"></i>可订</span><span><i class="bk"></i>已订（预订自动占用）</span>
       <span><i class="bl"></i>已封锁 / 维护</span><span><i class="tdy"></i>今日列</span>
-      <span style="margin-left:auto;color:#8a9a90">点格子可封锁 / 解锁 / 临时改价；开启批量模式可一次改多天</span>
+      <span><i class="ut"></i>单元子行（点已订格子看订单）</span>
+      <span style="margin-left:auto;color:#8a9a90">点营位行格子可封锁 / 解锁 / 临时改价；开启批量模式可一次改多天</span>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
       <button class="ca-btn ghost sm" type="button" onclick="caShiftDays(-7)">← 前一周</button>
@@ -234,6 +303,7 @@ function _chartHtml(){
       <input class="ca-input" type="date" id="caEnd" value="${CA_END}" onchange="caSetDates()">
       <button class="ca-btn ghost sm" type="button" onclick="caShiftDays(7)">后一周 →</button>
       <button class="ca-btn ghost sm" type="button" onclick="caToday()">回到今天</button>
+      <button class="ca-btn sm" type="button" onclick="caToggleAllUnits()">${CA_EXPAND.size?'▴ 收起全部单元':'▾ 展开全部单元'}</button>
       <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:#4a5b51;cursor:pointer;margin-left:6px">
         <input type="checkbox" id="caMulti" ${CA_MULTI?'checked':''} onchange="caToggleMulti(this.checked)"> 批量选择</label>
     </div>
@@ -258,7 +328,7 @@ async function loadOverview(){
     <span><span class="ca-tag ${b.status==='pending'?'amber':b.status==='cancelled'?'grey':''}">${({pending:'待支付',paid:'已支付',checked_in:'已入住',cancelled:'已取消',completed:'已完成'}[b.status]||b.status)}</span> ¥${_money(b.total)}</span></div>`).join('');
   pane.innerHTML=`${_kpiHtml()}
     <div class="ca-card"><div class="ca-card__head"><div><div class="ca-card__t">房态日历 · tape chart</div>
-      <div class="ca-card__s">营位为行、日期为列。预订产生「已订」，手工封锁产生「封锁」；两者都会阻止 C 端下单。价格是当日结算价（含周末价与临时改价）。</div></div></div>
+      <div class="ca-card__s">营位为行、日期为列，每个实体单元默认展开为一行：格子里的「已订」会显示预订人，点它直接打开对应订单详情。手工封锁产生「封锁」，两者都会阻止 C 端下单；营位行价格是当日结算价（含周末价与临时改价）。</div></div></div>
       <div id="caChartBox">${_chartHtml()}</div></div>
     <div class="ca-card"><div class="ca-card__head"><div><div class="ca-card__t">最近预订</div>
       <div class="ca-card__s">当前营地最近 5 条营位预订</div></div>
@@ -361,6 +431,56 @@ async function _openPitchBooking(pitchId,day){
         <div class="ca-bk__row"><span>合计</span><b>¥${_money(b.total||0)}${Number(b.deposit_amount||b.deposit||0)?'（押金 ¥'+_money(b.deposit_amount||b.deposit||0)+'）':''}</b></div>
         <div class="ca-bk__row"><span>入住 → 离营</span><b>${esc(b.check_in||'')} → ${esc(b.check_out||'')}</b></div></div>
     </div></div>`,
+    foot:`<button class="btn ghost" type="button" data-cancel>关闭</button>`});
+  ov.querySelector('[data-cancel]').onclick=()=>ov.uxClose();
+};
+
+/* UI15：单元子行的展开/收起与「格子 → 订单详情」入口 */
+function _caRenderChart(){const box=document.getElementById('caChartBox');if(box)box.innerHTML=_chartHtml();}
+window.caTogglePitch=function(pid){
+  pid=Number(pid);
+  if(CA_EXPAND.has(pid))CA_EXPAND.delete(pid);else CA_EXPAND.add(pid);
+  _caRenderChart();
+};
+window.caToggleAllUnits=function(){
+  if(CA_EXPAND.size)CA_EXPAND.clear();
+  else (CA_AVAIL.pitches||[]).forEach(p=>CA_EXPAND.add(Number(p.pitchId)));
+  _caRenderChart();
+};
+window.caUnitCell=function(pid,codeEnc,day){
+  const code=decodeURIComponent(codeEnc);
+  const u=(_caUnitsMap()[Number(pid)]||{units:{}});
+  const list=((u.units||{})[code]||{})[day]||[];
+  if(!list.length){toast(`${code} · ${day} 无预订；封锁 / 改价请点上方营位行`);return;}
+  if(list.length===1)return _caOpenUnitBooking(list[0],code,day);
+  const ov=uxDialog({title:'单元当日订单',desc:`${esc(code)} · ${day} · 共 ${list.length} 笔预订`,
+    body:`<div class="ca-unit-picks">`+list.map(b=>`<button type="button" class="ca-btn ghost sm"
+      onclick="this.closest('.ux-overlay').uxClose();caUnitOpenBooking(${Number(b.id)})">#${Number(b.id)} · ${esc(b.guest_name||'未填姓名')} · ${esc(String(b.check_in||''))}${b.check_out&&b.check_out!==b.check_in?' → '+esc(b.check_out):''} · ¥${_money(b.total||0)}</button>`).join('')+`</div>`,
+    foot:`<button class="btn ghost" type="button" data-cancel>关闭</button>`});
+  ov.querySelector('[data-cancel]').onclick=()=>ov.uxClose();
+};
+window.caUnitOpenBooking=function(bid){
+  const b=(CA_BOOKINGS||[]).find(x=>Number(x.id)===Number(bid));
+  if(!b){toast('订单数据已刷新，请点刷新后重试');return;}
+  return _caOpenUnitBooking(b,'','');
+};
+/* 有 camp_order_id 的走统一订单详情（含费用/履约/核销），老数据走轻量详情。 */
+function _caOpenUnitBooking(b,code,day){
+  const oid=Number(b.camp_order_id||b.orderId||0);
+  if(oid)return caOpenOrderDetail(oid);
+  const au=_jarr(b.assigned_units_json||b.assignedUnitsJson).map(String);
+  const units=(code&&code!=='__unassigned'?[code]:au).join('、')||'系统未指定';
+  const st=String(b.status||'');
+  const row=(k,v)=>`<div class="ca-bk__row"><span>${k}</span><b>${v}</b></div>`;
+  const ov=uxDialog({title:'单元预订详情',desc:`${esc(units)} · ${esc(day||String(b.check_in||''))}`,
+    body:`<div class="ca"><div class="ca-form"><div class="ca-bk">
+      ${row('预订编号','#'+Number(b.id||0))}${row('实体单元',esc(units))}
+      ${row('预订人',esc(b.guest_name||'—'))}${row('联系电话',esc(b.guest_phone||'—'))}
+      ${row('入住 → 离营',esc(b.check_in||'')+(b.check_out&&b.check_out!==b.check_in?' → '+esc(b.check_out):''))}
+      ${row('人数 / 晚数',Number(b.qty||1)+' 人 / '+Number(b.nights||1)+' 晚')}
+      ${row('状态',esc(CA_ORDER_ST[st]||st||'—'))}
+      ${row('合计','¥'+_money(b.total||0)+(Number(b.deposit||0)?'（押金 ¥'+_money(b.deposit)+'）':''))}
+    </div></div></div>`,
     foot:`<button class="btn ghost" type="button" data-cancel>关闭</button>`});
   ov.querySelector('[data-cancel]').onclick=()=>ov.uxClose();
 };
@@ -1329,7 +1449,7 @@ window.deleteStore=async function(id){
 };
 
 /* ===================== 营地订单（v3 统一订单；#800 增加分类筛选 + 两步履约） ===================== */
-const CA_ORDER_ST={pending_payment:'待支付',paid:'已支付',checked_in:'已入住',completed:'已完成',cancelled:'已取消',expired:'已超时'};
+const CA_ORDER_ST={pending:'待支付',pending_payment:'待支付',paid:'已支付',checked_in:'已入住',completed:'已完成',cancelled:'已取消',expired:'已超时'};
 const CA_ORDER_CAT=[['all','全部'],['stay','营位'],['rental','租赁'],['store','其它销售']];
 let CA_ORDER_CAT_CUR='all';
 function _orderCats(o){
@@ -1398,7 +1518,7 @@ window.caOpenOrderDetail=async function(id){
   const st=o.status||'';
   const sec=(t,inner)=>`<div style="margin-top:14px"><div style="font-size:12px;color:#8a9a90;margin-bottom:6px">${t}</div>${inner}</div>`;
   const row=(k,v)=>`<div class="ca-bk__row"><span>${k}</span><b>${v}</b></div>`;
-  const KIND_CN={stay:'营位',rental:'租赁',store:'小站'};
+  const KIND_CN={stay:'营位',pitch:'营位',rental:'租赁',store:'小站'};
   const itemsHtml=(o.items||[]).map(it=>`<div class="ca-bk__row"><span>${esc((KIND_CN[it.kind]||it.kind)+' · '+(it.title||''))}
       <small style="display:block;color:#8a9a90">${esc(it.spec||'')}${it.checkIn?` ${esc(it.checkIn)} → ${esc(it.checkOut||it.checkIn)}${it.isDayUse?'（日间）':''}`:''}</small></span>
       <b>¥${_money(it.subtotal)}</b></div>`).join('');
