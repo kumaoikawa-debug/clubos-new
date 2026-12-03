@@ -64,17 +64,18 @@ async function loadDash(){skel('#recentActivities',4);let d=await api(`/api/club
 /* 工作台「待处理事项」：C 端产生新报名 / 新订单后，俱乐部没有主动提醒，只能自己进
    报名管理 / 商城去翻。这里把各视图里「需要人跟进」的数字汇总到工作台一张卡上，
    每项可点击直接跳去处理 —— 等于给俱乐部端补上了测试中暴露的"通知"缺口，
-   而不必为此新建一套消息系统。只复用已有的 registrations / mall-orders /
-   visibility-requests 三个只读接口，按业务状态聚合，不做任何写操作。 */
+   而不必为此新建一套消息系统。复用已有的 registrations / mall-orders /
+   visibility-requests / camp-orders / inquiries 五个只读接口，按业务状态聚合，不做任何写操作。 */
 async function loadClubAttention(){
   const box=$('#clubAttention'); if(!box)return;
   box.innerHTML='<div class="sub">正在汇总待处理事项…</div>';
   try{
-    const [regs,orders,reqs,notice]=await Promise.all([
+    const [regs,orders,reqs,notice,campOrders]=await Promise.all([
       api(`/api/club/${CLUB}/registrations`),
       api(`/api/club/${CLUB}/mall/orders`),
       api(`/api/club/${CLUB}/mall/visibility-requests`),
-      api(`/api/club/${CLUB}/inquiries?status=new`,{cache:'no-store'}).catch(()=>({}))
+      api(`/api/club/${CLUB}/inquiries?status=new`,{cache:'no-store'}).catch(()=>({})),
+      api(`/api/club/${CLUB}/camp-orders?limit=100`,{cache:'no-store'}).catch(()=>({orders:[]}))
     ]);
     const r=(regs||[]);
     const incomplete=r.reduce((s,x)=>s+Math.max(0,(Number(x.active_participants||x.participant_count||1))-Number(x.complete_participants||0)),0);
@@ -86,9 +87,13 @@ async function loadClubAttention(){
     const as=o.filter(x=>x.after_sales_status&&x.after_sales_status!=='无'&&x.after_sales_status!=='none').length;
     const vp=(reqs||[]).filter(x=>String(x.status||'')==='pending').length;
     const inq=Number((notice||{}).newCount||0);
+    // 营地订单：新单（待支付）/ 已支付待接待 / 已入住未退房都需要人跟进；终态不计。
+    const co=((campOrders||{}).orders||[]);
+    const campTodo=co.filter(x=>['pending_payment','paid','checked_in'].includes(String(x.status||''))).length;
     const items=[];
     // 顾客咨询（线路 + 领队）排最前：C 端顾客把手机号留在那里等回电，比任何「待发货」都拖不起。
     if(inq)items.push({n:inq,t:'顾客咨询待回复',go:'info',h:'C 端顾客在问线路 / 领队，等你回电'});
+    if(campTodo)items.push({n:campTodo,t:'待跟进营地订单',go:'camp',h:'新预订 / 已支付 / 在住订单待接待'});
     if(paidRegs)items.push({n:paidRegs,t:'进行中报名',go:'regs',h:'已支付报名待跟进'});
     if(incomplete)items.push({n:incomplete,t:'资料待补',go:'regs',h:'参加人资料待补全'});
     if(ins)items.push({n:ins,t:'保险待处理',go:'regs',h:'保险待出 / 待确认'});
@@ -114,6 +119,8 @@ async function gotoLeaderInbox(){
 window.gotoLeaderInbox=gotoLeaderInbox;
 window.attentionGo=target=>{
   if(target==='__leaders_inbox'){gotoLeaderInbox();return}
+  // 待跟进营地订单：直接落到「营地订单」tab，不要再让人在营地经营里翻第二层。
+  if(target==='camp'&&typeof window.campOpenOrders==='function'){window.campOpenOrders();return}
   window.go(target);
 };
 
@@ -140,6 +147,46 @@ async function pollLeaderInquiries(){
   _inqSeen=n;
 }
 window.pollLeaderInquiries=pollLeaderInquiries;
+
+/* 营地新订单提醒（2026-12-03）：C 端顾客下营地订单后，后台以前完全无提示。
+   沿用顾客咨询的「轮询 + 角标 + toast」模式：60 秒拉一次 /camp-orders；
+   首次以当前最大订单号做基线，不把历史单当新单弹，之后新增 id 才 toast；
+   角标显示真正待跟进的订单（待支付 / 已支付 / 已入住），终态自动消失。 */
+let _campOrderSeen=null;
+function _campBadge(){
+  const btn=document.querySelector('.nav button[data-view="camp"]');
+  if(!btn)return null;
+  let b=btn.querySelector('.nav-badge');
+  if(!b){b=document.createElement('i');b.className='nav-badge';b.style.display='none';btn.appendChild(b)}
+  return b;
+}
+function _campSeenKey(){return 'clubos_camp_order_seen_'+CLUB}
+function _campReadSeen(){
+  try{
+    const v=Number(localStorage.getItem(_campSeenKey()));
+    return Number.isFinite(v)&&v>0?v:null;
+  }catch(_e){return null}
+}
+function _campWriteSeen(v){
+  try{localStorage.setItem(_campSeenKey(),String(v))}catch(_e){}
+}
+async function pollCampOrders(){
+  let d;try{d=await api(`/api/club/${CLUB}/camp-orders?limit=100`,{cache:'no-store'})}catch(_e){return}
+  const list=(d&&d.orders)||[];
+  const maxId=list.reduce((m,o)=>Math.max(m,Number(o.id)||0),0);
+  if(!maxId)return;
+  if(_campOrderSeen===null)_campOrderSeen=_campReadSeen();
+  if(_campOrderSeen===null){_campWriteSeen(maxId);_campOrderSeen=maxId}
+  else if(maxId>_campOrderSeen){
+    const fresh=list.filter(o=>Number(o.id)>_campOrderSeen).length;
+    if(fresh>0&&typeof toast==='function')toast(`有 ${fresh} 笔新的营地订单待处理`);
+    _campOrderSeen=maxId;_campWriteSeen(maxId);
+  }
+  const todo=list.filter(o=>['pending_payment','paid','checked_in'].includes(String(o.status||''))).length;
+  const badge=_campBadge();
+  if(badge){badge.textContent=todo>99?'99+':String(todo);badge.style.display=todo?'':'none'}
+}
+window.pollCampOrders=pollCampOrders;
 
 /* ===== 信息 · 顾客咨询统一收件箱（2026-10-29）=====
    合并线路咨询 + 领队咨询；可选企微群机器人通知（轻量，非硬依赖）。 */
@@ -2527,11 +2574,13 @@ async function startClub(){
   try{const cached=localStorage.getItem('clubos_club_name_'+CLUB);if(cached)applyClubName(cached,{cache:false})}catch(e){}
   try{const cachedLogo=localStorage.getItem('clubos_club_logo_'+CLUB);if(cachedLogo)applyClubLogo(cachedLogo,{cache:false})}catch(e){}
   try{const club=await api('/api/public/clubs/'+CLUB,{cache:'no-store'});if(club?.name)applyClubName(club.name);applyClubLogo(club?.logoUrl||'')}catch(e){}
-  /* 领队咨询提示（2026-10-28）：进后台先拉一次，侧栏角标立刻可见；之后 60 秒一次，
-     页面从后台切回前台时再补一次 —— 手机上切走再回来不会漏掉新问题的提醒。 */
+  /* 后台主动提示（2026-10-28 咨询 / 2026-12-03 营地新订单）：进后台先拉一次，侧栏角标立刻可见；
+     之后 60 秒一次，页面从后台切回前台时再补一次 —— 手机上切走再回来也不会漏单。 */
   pollLeaderInquiries();
+  pollCampOrders();
   setInterval(pollLeaderInquiries,60000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollLeaderInquiries()});
+  setInterval(pollCampOrders,60000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollLeaderInquiries();pollCampOrders()}});
   await loadDash();
   loadCreateEngine();
 }

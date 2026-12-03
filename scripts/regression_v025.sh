@@ -235,3 +235,9 @@ python tests/peaktrace_sharecode_gate_regression.py
 # 经营数据下新增活动/营地两类订单列表，改价/退款/变更参加人全部留痕。
 # 本脚本用全新临时库，覆盖 C 端 PATCH、后台 PATCH/POST、审计表、静态入口硬锁。
 python tests/order_info_profile_regression.py
+
+# ── 2026-12-03 · 营地改派 ↔ 用户订单日期快照 ────────────────────────────────
+# 后台跨日期/跨营位改派必须同步回写 camp_order_items，否则用户「我的报名」仍是旧日期；
+# 历史数据与旧调用分别由回填幂等回归 / 零副作用分支锁住。两份均自带临时库隔离。
+python tests/camp_reassign_order_sync_smoke.py
+python tests/camp_order_date_backfill_smoke.py

@@ -172,6 +172,9 @@ window.campTab=async function(t){
 };
 window.caSetCamp=async function(v){CA_CAMP_ID=Number(v)||0;CA_SEL.clear();CA_EXPAND.clear();CA_EXPAND_INIT=false;await campTab(CAMP_TAB);};
 window.caReload=async function(){await _loadCamps();await campTab(CAMP_TAB);toast('已刷新');};
+/* 工作台「待跟进营地订单」一键到达：先把 tab 指向订单，再切视图，
+   避免 loadCamp() 先渲染默认「房态」页、用户还要再找第二层。 */
+window.campOpenOrders=function(){CAMP_TAB='orders';window.go('camp');};
 
 /* ===================== 工作台：KPI + tape chart ===================== */
 async function _refreshChartData(){

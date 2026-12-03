@@ -186,6 +186,26 @@ def _backfill_v030_catalog(c):
                   "ON CONFLICT(key) DO UPDATE SET value='1'")
 
 
+def _backfill_camp_order_dates(c):
+    """改派后用户订单日期快照回填（2026-12-03）。
+
+    历史数据里 camp_pitch_bookings 已被改派到新日期，但 camp_order_items 的 check_in/check_out
+    还是下单时的旧值 → 用户「我的报名」显示旧日期。房态预订是占用真源，按订单 + 营位回填；
+    只改日期字段，金额/商品名/其它 kind 的商品行一概不动；重复执行结果一致。
+    """
+    bks = c.execute('''SELECT camp_order_id,club_id,pitch_id,check_in,check_out
+                       FROM camp_pitch_bookings
+                       WHERE camp_order_id IS NOT NULL AND check_in IS NOT NULL AND check_out IS NOT NULL
+                       ORDER BY id''').fetchall()
+    for b in bks:
+        c.execute('''UPDATE camp_order_items
+                     SET check_in=?,check_out=?
+                     WHERE order_id=? AND club_id=? AND kind='pitch' AND ref_id=?
+                       AND (check_in IS NULL OR check_out IS NULL OR check_in!=? OR check_out!=?)''',
+                  (b['check_in'], b['check_out'], b['camp_order_id'], b['club_id'], b['pitch_id'],
+                   b['check_in'], b['check_out']))
+
+
 def _run_compat_migrations(c):
     # ★ 2026-11-04：新列必须排在所有写它们的 INSERT / UPDATE 之前。
     # 2026-11-05 咨询对话：两条老咨询表补「会话凭据 + 最后消息时间 + 顾客未读」。
@@ -1216,6 +1236,8 @@ def _run_compat_migrations(c):
     # C 端「我的」页文案（联系我们 / 关于俱乐部）：原来这两页的内容全是前端写死的占位
     # 文案，现在由俱乐部在后台自定义；未配置 = NULL = 前端只出「名字 + 版本」的最小页。
     _ensure_column(c, 'clubs', 'c_profile_json', 'c_profile_json TEXT')
+    # 2026-12-03：历史改派订单的日期快照回填（幂等；不碰金额与其它商品行）
+    _backfill_camp_order_dates(c)
 
 
 def _backfill_media_urls(c):

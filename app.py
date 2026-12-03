@@ -16467,6 +16467,13 @@ def club_camp_booking_assign(club_id:int,bid:int,payload:dict=Body(...)):
                         if left<int(o['qty'] or 1): raise HTTPException(409,f'{d} 存在未分配的旧预订占用单元，不能改派到该日')
         c.execute('UPDATE camp_pitch_bookings SET pitch_id=?,check_in=?,check_out=?,assigned_units_json=? WHERE id=?',
                   (new_pid,new_ci,new_co,jdump(units) if units else None,bid))
+        # 用户端「我的报名 / 订单详情」读的是 camp_order_items 的日期快照，房态真源改了却不同步
+        # 就会出现「后台已改派、用户还看到旧日期」。只在跨日期/跨营位改派时回写该快照，
+        # 旧调用（只换单元）零副作用；按订单 + 原日期精确匹配，避免误伤同一订单的其它商品行。
+        if cross and b.get('camp_order_id'):
+            c.execute('''UPDATE camp_order_items SET check_in=?,check_out=?
+                         WHERE order_id=? AND kind='pitch' AND check_in=? AND check_out=?''',
+                      (new_ci,new_co,b['camp_order_id'],b['check_in'],b['check_out']))
         return {'ok':True,'units':units,'pitchId':new_pid,'checkIn':new_ci,'checkOut':new_co}
 
 # ---- 营地档案删除（级联清掉其营位/房态/预订，避免孤儿 camp_id）----
