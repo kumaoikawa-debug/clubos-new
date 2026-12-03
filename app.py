@@ -16410,30 +16410,54 @@ def club_pitch_units(club_id:int,pid:int,check_in:str='',check_out:str='',day:st
 @app.patch('/api/club/{club_id}/camp-bookings/{bid:int}/assign')
 def club_camp_booking_assign(club_id:int,bid:int,payload:dict=Body(...)):
     """人工改派/分配单元：payload.units=["A003"] 或 [] (清空=恢复自动)。
-    校验目标单元在区间内未被其它预订占用。"""
+    跨预订日 / 跨营位拖拽改派（2026-12-03）：额外可传 pitchId / checkIn / checkOut，
+    整单搬目标营位 + 平移租期（日数不变）；不传则行为与旧版完全一致。
+    目标营位必须与源营位同 club / 同 camp / 同 pitchType，单元编号属于目标营位，
+    新日期段全段做冲突校验（与其它 paid/checked_in 及 30 分钟窗口内 pending）。"""
     club_or_404(club_id)
     import datetime as _dt
     with conn() as c:
         b=row(c.execute('SELECT * FROM camp_pitch_bookings WHERE id=? AND club_id=?',(bid,club_id)))
         if not b: raise HTTPException(404,'booking not found')
         if b['status'] in ('cancelled','checked_out'): raise HTTPException(409,'该预订已取消/退房，不能改派')
-        p=row(c.execute('SELECT * FROM camp_pitches WHERE id=? AND club_id=?',(b['pitch_id'],club_id)))
-        if not p: raise HTTPException(404,'pitch not found')
+        src=row(c.execute('SELECT * FROM camp_pitches WHERE id=? AND club_id=?',(b['pitch_id'],club_id)))
+        if not src: raise HTTPException(404,'pitch not found')
+        # 目标营位 / 日期：缺省沿用原值（旧调用只传 units，零行为变化）
+        try: new_pid=int(payload.get('pitchId') or b['pitch_id'])
+        except (TypeError,ValueError): raise HTTPException(400,'pitchId 格式错误')
+        new_ci=str(payload.get('checkIn') or b['check_in'])
+        new_co=str(payload.get('checkOut') or b['check_out'])
+        cross=bool(new_pid!=b['pitch_id'] or new_ci!=b['check_in'] or new_co!=b['check_out'])
+        p=src
+        if new_pid!=b['pitch_id']:
+            p=row(c.execute('SELECT * FROM camp_pitches WHERE id=? AND club_id=?',(new_pid,club_id)))
+            if not p: raise HTTPException(404,'目标营位不存在')
+            if int(p.get('camp_id') or 0)!=int(src.get('camp_id') or 0): raise HTTPException(400,'只能改派到同一营地的营位')
+            if str(p.get('pitch_type') or '')!=str(src.get('pitch_type') or ''): raise HTTPException(400,'只能改派到同类型营位')
+        if cross:
+            try:
+                _old_ci=_dt.date.fromisoformat(b['check_in']); _old_co=_dt.date.fromisoformat(b['check_out'])
+                _new_ci=_dt.date.fromisoformat(new_ci); _new_co=_dt.date.fromisoformat(new_co)
+            except (TypeError,ValueError): raise HTTPException(400,'checkIn / checkOut 格式应为 YYYY-MM-DD')
+            if b['is_day_use']:
+                if new_ci!=new_co: raise HTTPException(400,'日间营改派后入住与离店必须是同一天')
+            elif (_new_co-_new_ci).days!=(_old_co-_old_ci).days:
+                raise HTTPException(400,'改派只能平移租期、不能改变天数')
         codes=_camp_units_of(p)
         units=[str(x).strip() for x in (payload.get('units') or []) if str(x).strip()]
         if units:
             if len(units)!=max(1,int(b['qty'] or 1)): raise HTTPException(400,f'需要分配 {b["qty"]} 个单元编号')
             for u in units:
-                if u not in codes: raise HTTPException(400,f'编号 {u} 不在营位单元列表中')
-            # 与其它预订冲突校验
-            _ci=_dt.date.fromisoformat(b['check_in']); _co=_dt.date.fromisoformat(b['check_out'])
-            rng=[b['check_in']] if b['is_day_use'] else [(_ci+_dt.timedelta(days=i)).isoformat() for i in range((_co-_ci).days)]
+                if u not in codes: raise HTTPException(400,f'编号 {u} 不在目标营位单元列表中')
+            # 与其它预订冲突校验（跨日期改派用新日期段，跨营位用新 pitch_id）
+            _ci=_dt.date.fromisoformat(new_ci); _co=_dt.date.fromisoformat(new_co)
+            rng=[new_ci] if b['is_day_use'] else [(_ci+_dt.timedelta(days=i)).isoformat() for i in range((_co-_ci).days)]
             for d in rng:
                 for o in rows(c.execute('''SELECT id,qty,assigned_units_json FROM camp_pitch_bookings
                                   WHERE club_id=:c AND pitch_id=:p AND id!=:b AND (status IN ("paid","checked_in")
                                         OR (status="pending" AND created_at>=datetime('now','-30 minutes')))
                                   AND ((is_day_use=1 AND check_in=:d) OR (is_day_use=0 AND check_in<=:d AND check_out>:d))''',
-                               {'c':club_id,'p':b['pitch_id'],'b':bid,'d':d})):
+                               {'c':club_id,'p':new_pid,'b':bid,'d':d})):
                     au=_camp_arr(o['assigned_units_json'])
                     clash=[u for u in units if u in au]
                     if clash: raise HTTPException(409,f'{d} 单元 {",".join(clash)} 已被其它预订占用')
@@ -16441,8 +16465,9 @@ def club_camp_booking_assign(club_id:int,bid:int,payload:dict=Body(...)):
                         # 旧数据未分配：等价于全部单元被占（保守），除非该单 qty<=剩余总数
                         left=_camp_units_left(c,club_id,p,d)
                         if left<int(o['qty'] or 1): raise HTTPException(409,f'{d} 存在未分配的旧预订占用单元，不能改派到该日')
-        c.execute('UPDATE camp_pitch_bookings SET assigned_units_json=? WHERE id=?',(jdump(units) if units else None,bid))
-        return {'ok':True,'units':units}
+        c.execute('UPDATE camp_pitch_bookings SET pitch_id=?,check_in=?,check_out=?,assigned_units_json=? WHERE id=?',
+                  (new_pid,new_ci,new_co,jdump(units) if units else None,bid))
+        return {'ok':True,'units':units,'pitchId':new_pid,'checkIn':new_ci,'checkOut':new_co}
 
 # ---- 营地档案删除（级联清掉其营位/房态/预订，避免孤儿 camp_id）----
 @app.delete('/api/club/{club_id}/camps/{cid:int}')

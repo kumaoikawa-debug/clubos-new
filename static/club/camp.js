@@ -258,7 +258,7 @@ function _caUnitRow(p,code,u,days,today){
     const txt=list.length?'已订':st==='bl'?'封锁':'空闲';
     return `<td><button type="button" class="ca-cell is-unit ${st} ${d===today?'today-col':''} ${st==='bk'&&list.length===1?'ca-drag':''}"
       data-ca-pid="${Number(p.pitchId)}" data-ca-code="${encodeURIComponent(code)}" data-ca-day="${d}"
-      title="${esc(label)} · ${d} · ${list.length?esc(who)+' · 点击查看订单详情'+(list.length===1?'，按住拖到同营位空闲格子可改派':''):' · 按住拖到同营位空闲格子可改派'}"
+      title="${esc(label)} · ${d} · ${list.length?esc(who)+' · 点击查看订单详情'+(list.length===1?'，按住拖到同类型营位任意空闲档期可改派（租期平移）':''):' · 按住拖到同类型营位任意空闲档期可改派（租期平移）'}"
       onclick="caUnitCell(${Number(p.pitchId)},'${encodeURIComponent(code)}','${d}')">${txt}<span class="who">${esc(who)}</span></button></td>`;
   }).join('');
   const sub=code==='__unassigned'?'旧单未指定编号 · 点格子看详情':(busyDays?'已订 '+busyDays+' 天':'当前窗口空闲');
@@ -295,7 +295,7 @@ function _chartHtml(){
       <span><i class="av"></i>可订</span><span><i class="bk"></i>已订（预订自动占用）</span>
       <span><i class="bl"></i>已封锁 / 维护</span><span><i class="tdy"></i>今日列</span>
       <span><i class="ut"></i>单元子行（点已订格子看订单）</span>
-      <span style="margin-left:auto;color:#8a9a90">点营位行格子可封锁 / 解锁 / 临时改价；「已订」格子可直接拖到同营位「空闲」格子改派（鼠标 / 触摸）</span>
+      <span style="margin-left:auto;color:#8a9a90">点营位行格子可封锁 / 解锁 / 临时改价；「已订」格子可拖到同类型营位的任意「空闲」档期改派，租期自动平移（鼠标 / 触摸）</span>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
       <button class="ca-btn ghost sm" type="button" onclick="caShiftDays(-7)">← 前一周</button>
@@ -329,7 +329,7 @@ async function loadOverview(){
     <span><span class="ca-tag ${b.status==='pending'?'amber':b.status==='cancelled'?'grey':''}">${({pending:'待支付',paid:'已支付',checked_in:'已入住',cancelled:'已取消',completed:'已完成'}[b.status]||b.status)}</span> ¥${_money(b.total)}</span></div>`).join('');
   pane.innerHTML=`${_kpiHtml()}
     <div class="ca-card"><div class="ca-card__head"><div><div class="ca-card__t">房态日历 · tape chart</div>
-      <div class="ca-card__s">营位为行、日期为列，每个实体单元默认展开为一行：格子里的「已订」会显示预订人，点它直接打开对应订单详情；按住「已订」格子拖到同营位的「空闲」格子，松手即可改派到那个单元（鼠标 / 触摸均可）。手工封锁产生「封锁」，两者都会阻止 C 端下单；营位行价格是当日结算价（含周末价与临时改价）。</div></div></div>
+      <div class="ca-card__s">营位为行、日期为列，每个实体单元默认展开为一行：格子里的「已订」会显示预订人，点它直接打开对应订单详情；按住「已订」格子拖到同类型营位的任意「空闲」档期，松手即整单改派到那个单元、租期按位移平移（天数不变，鼠标 / 触摸均可）。手工封锁产生「封锁」，两者都会阻止 C 端下单；营位行价格是当日结算价（含周末价与临时改价）。</div></div></div>
       <div id="caChartBox">${_chartHtml()}</div></div>
     <div class="ca-card"><div class="ca-card__head"><div><div class="ca-card__t">最近预订</div>
       <div class="ca-card__s">当前营地最近 5 条营位预订</div></div>
@@ -503,9 +503,50 @@ function _caDragBookingOf(cell){
   const list=((u.units||{})[code]||{})[day]||[];
   return list.length===1?{b:list[0],pid,code,day}:null;
 }
-function _caDragTargets(pid,fromCode){
-  return [...document.querySelectorAll('.ca-cell.is-unit.av')].filter(el=>
-    Number(el.dataset.caPid)===pid&&decodeURIComponent(el.dataset.caCode||'')!==fromCode);
+/* 跨预订日改派（2026-12-03）：目标＝同类型营位（同 club/camp 由当前营地数据保证）
+   的任意日期空闲单元格。拖起日 → 目标日的位移即整单租期平移量（天数不变），
+   目标单元在新租期每一天都必须空闲，否则不高亮（后端也会全段校验拒绝）。 */
+function _caPTypeOf(pid){
+  const p=(CA_AVAIL.pitches||[]).find(x=>Number(x.pitchId)===Number(pid));
+  return String((p&&(p.pitchType||p.pitch_type))||'');
+}
+function _caPitchName(pid){
+  const p=(CA_AVAIL.pitches||[]).find(x=>Number(x.pitchId)===Number(pid));
+  return p?(p.name||p.code||('营位 '+pid)):('营位 '+pid);
+}
+function _caDayShift(d,n){
+  const t=new Date(String(d)+'T00:00:00');t.setDate(t.getDate()+Number(n));
+  return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
+}
+function _caDragShift(info,toDay){
+  const ci=String(info.b.check_in||''),co=String(info.b.check_out||ci);
+  const dayUse=Number(info.b.is_day_use||info.b.isDayUse||0)===1;
+  const nights=dayUse?0:Math.max(0,Math.round((new Date(co+'T00:00:00')-new Date(ci+'T00:00:00'))/86400000));
+  /* 位移 = 目标日 − 拖起的源格日（不是目标日 − check_in），再把整段租期按该位移平移。 */
+  const delta=Math.round((new Date(String(toDay)+'T00:00:00')-new Date(String(info.day)+'T00:00:00'))/86400000);
+  const inDate=_caDayShift(ci,delta);
+  return {nights,dayUse,inDate,outDate:dayUse?inDate:_caDayShift(inDate,nights)};
+}
+function _caDragTargets(info){
+  const {b,pid,code,day}=info;
+  const ptype=_caPTypeOf(pid);
+  if(!ptype)return [];
+  const umap=_caUnitsMap();
+  const out=[];
+  document.querySelectorAll('.ca-cell.is-unit.av').forEach(el=>{
+    const tp=Number(el.dataset.caPid),tc=decodeURIComponent(el.dataset.caCode||''),td=el.dataset.caDay||'';
+    if(!td||_caPTypeOf(tp)!==ptype)return;                       /* 同类型营位 */
+    if(tp===pid&&tc===code&&td===day)return;                     /* 源格本身 */
+    const sh=_caDragShift(info,td);
+    const m=umap[tp]||{units:{},days:[]},days=m.days||[],uu=m.units||{};
+    for(let i=0;i<=(sh.dayUse?0:sh.nights-1);i++){
+      const d=_caDayShift(sh.inDate,i);
+      if(days.indexOf(d)<0)return;                               /* 超出已加载窗口，无法校验 */
+      if(((uu[tc]||{})[d]||[]).length)return;                    /* 新租期内目标单元有占用 */
+    }
+    out.push(el);
+  });
+  return out;
 }
 function caDragCleanup(d){
   d=d||caDrag;if(!d)return;
@@ -528,10 +569,10 @@ document.addEventListener('pointermove',e=>{
     if(Math.hypot(e.clientX-caDrag.x0,e.clientY-caDrag.y0)<CA_DRAG_TH)return;
     caDrag.active=true;caDragSwallow=false;
     const g=document.createElement('div');g.className='ca-drag-ghost';
-    g.textContent='改派 · 拖到同营位空闲格子松手';
+    g.textContent='改派 · 拖到同类型营位的空闲档期松手';
     document.body.appendChild(g);caDrag.ghost=g;
     caDrag.cell.classList.add('is-dragging');
-    caDrag.targets=_caDragTargets(caDrag.info.pid,caDrag.info.code);
+    caDrag.targets=_caDragTargets(caDrag.info);
     caDrag.targets.forEach(t=>t.classList.add('ca-drop-ok'));
   }
   const g=caDrag.ghost;
@@ -549,8 +590,9 @@ document.addEventListener('pointerup',async e=>{
   caDragSwallow=true;                         /* 吞掉拖拽后的多余 click，防误关弹层 */
   const t=d.hover;
   caDragCleanup(d);
-  if(!t){toast('松手处不是同营位的空闲格子，改派未生效');return;}
+  if(!t){toast('松手处不是同类型营位的空闲档期，改派未生效');return;}
   const toCode=decodeURIComponent(t.dataset.caCode||'');
+  const toPid=Number(t.dataset.caPid);
   const {b,pid,code}=d.info;
   const qty=Math.max(1,Number(b.qty||1));
   if(qty>1){
@@ -558,13 +600,18 @@ document.addEventListener('pointerup',async e=>{
     caOpenUnits(pid,String(b.check_in||''),String(b.check_out||b.check_in||''));
     return;
   }
+  const sh=_caDragShift(d.info,t.dataset.caDay);
   const stay=String(b.check_in||'')+(b.check_out&&b.check_out!==b.check_in?' → '+String(b.check_out):'');
-  const ok=await showConfirm({title:'确认改派',message:`把 ${stay} ${b.guest_name?('「'+b.guest_name+'」的'):''}预订 #${Number(b.id)} 从 ${code} 改派到 ${toCode}？改派后整段租期都用新单元（租期不变）；若租期内新单元某天已被占用会被拒绝。`});
+  const stayTo=sh.inDate+(sh.outDate!==sh.inDate?' → '+sh.outDate:'');
+  const samePlace=toPid===pid&&toCode===code;
+  const dest=(samePlace?'原单元 '+code:_caPitchName(toPid)+' · '+toCode);
+  const ok=await showConfirm({title:'确认改派',message:`把 ${stay} ${b.guest_name?('「'+b.guest_name+'」的'):''}预订 #${Number(b.id)} 从 ${_caPitchName(pid)} · ${code} 改派到 ${dest}？整单换单元、租期平移到 ${stayTo}（天数不变）；若新档期有占用会被拒绝。`});
   if(!ok)return;
   try{
     await api(`/api/club/${CLUB}/camp-bookings/${Number(b.id)}/assign`,
-      {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({units:[toCode]})});
-    toast('已改派到 '+toCode);
+      {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        units:[toCode],pitchId:toPid,checkIn:sh.inDate,checkOut:sh.outDate})});
+    toast('已改派到 '+dest+'（'+stayTo+'）');
     if(typeof loadOverview==='function')await loadOverview();
   }catch(err){showAlert({title:'改派失败',message:err.message||''});}
 },{passive:true});
