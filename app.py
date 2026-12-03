@@ -4536,7 +4536,6 @@ def platform_invite_reward_set(payload:dict=Body(...)):
         except platform_marketing.PlatformMarketingError as e: raise HTTPException(400,str(e))
     return {'ok':True,'settings':cfg}
 
-@app.get('/api/public/clubs/{club_id}/membership/purchasable')
 def _tier_gift_summaries(c,club_id:int,tiers:list)->None:
     """2026-12-02 UI10-2：给可购买会员卡列表就地附加 giftCoupons 摘要（C 端展示「购买即送」）。
     只展示当前上架中、有库存、归属本俱乐部（或平台向本俱乐部开放）的活动券；
@@ -4559,6 +4558,7 @@ def _tier_gift_summaries(c,club_id:int,tiers:list)->None:
                 'discountPercent':float(b['discount_percent'] or 0)})
         t['giftCoupons']=gifts
 
+@app.get('/api/public/clubs/{club_id}/membership/purchasable')
 def public_purchasable_tiers(request:Request,club_id:int,user_id:int|None=None):
     """C 端可购买的会员卡 + 当前用户的有效购买记录（俱乐部未开通时返回空列表）。"""
     club_or_404(club_id)
