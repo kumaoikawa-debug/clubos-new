@@ -256,8 +256,9 @@ function _caUnitRow(p,code,u,days,today){
     const st=list.length?'bk':md.status==='blocked'?'bl':'av';
     const who=list.length?(list.length===1?String(list[0].guest_name||list[0].guestName||('订单 #'+(list[0].camp_order_id||list[0].id))):list.length+' 笔预订'):'';
     const txt=list.length?'已订':st==='bl'?'封锁':'空闲';
-    return `<td><button type="button" class="ca-cell is-unit ${st} ${d===today?'today-col':''}"
-      title="${esc(label)} · ${d} · ${list.length?esc(who)+' · 点击查看订单详情':txt}"
+    return `<td><button type="button" class="ca-cell is-unit ${st} ${d===today?'today-col':''} ${st==='bk'&&list.length===1?'ca-drag':''}"
+      data-ca-pid="${Number(p.pitchId)}" data-ca-code="${encodeURIComponent(code)}" data-ca-day="${d}"
+      title="${esc(label)} · ${d} · ${list.length?esc(who)+' · 点击查看订单详情'+(list.length===1?'，按住拖到同营位空闲格子可改派':''):' · 按住拖到同营位空闲格子可改派'}"
       onclick="caUnitCell(${Number(p.pitchId)},'${encodeURIComponent(code)}','${d}')">${txt}<span class="who">${esc(who)}</span></button></td>`;
   }).join('');
   const sub=code==='__unassigned'?'旧单未指定编号 · 点格子看详情':(busyDays?'已订 '+busyDays+' 天':'当前窗口空闲');
@@ -294,7 +295,7 @@ function _chartHtml(){
       <span><i class="av"></i>可订</span><span><i class="bk"></i>已订（预订自动占用）</span>
       <span><i class="bl"></i>已封锁 / 维护</span><span><i class="tdy"></i>今日列</span>
       <span><i class="ut"></i>单元子行（点已订格子看订单）</span>
-      <span style="margin-left:auto;color:#8a9a90">点营位行格子可封锁 / 解锁 / 临时改价；开启批量模式可一次改多天</span>
+      <span style="margin-left:auto;color:#8a9a90">点营位行格子可封锁 / 解锁 / 临时改价；「已订」格子可直接拖到同营位「空闲」格子改派（鼠标 / 触摸）</span>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
       <button class="ca-btn ghost sm" type="button" onclick="caShiftDays(-7)">← 前一周</button>
@@ -328,7 +329,7 @@ async function loadOverview(){
     <span><span class="ca-tag ${b.status==='pending'?'amber':b.status==='cancelled'?'grey':''}">${({pending:'待支付',paid:'已支付',checked_in:'已入住',cancelled:'已取消',completed:'已完成'}[b.status]||b.status)}</span> ¥${_money(b.total)}</span></div>`).join('');
   pane.innerHTML=`${_kpiHtml()}
     <div class="ca-card"><div class="ca-card__head"><div><div class="ca-card__t">房态日历 · tape chart</div>
-      <div class="ca-card__s">营位为行、日期为列，每个实体单元默认展开为一行：格子里的「已订」会显示预订人，点它直接打开对应订单详情。手工封锁产生「封锁」，两者都会阻止 C 端下单；营位行价格是当日结算价（含周末价与临时改价）。</div></div></div>
+      <div class="ca-card__s">营位为行、日期为列，每个实体单元默认展开为一行：格子里的「已订」会显示预订人，点它直接打开对应订单详情；按住「已订」格子拖到同营位的「空闲」格子，松手即可改派到那个单元（鼠标 / 触摸均可）。手工封锁产生「封锁」，两者都会阻止 C 端下单；营位行价格是当日结算价（含周末价与临时改价）。</div></div></div>
       <div id="caChartBox">${_chartHtml()}</div></div>
     <div class="ca-card"><div class="ca-card__head"><div><div class="ca-card__t">最近预订</div>
       <div class="ca-card__s">当前营地最近 5 条营位预订</div></div>
@@ -484,6 +485,90 @@ function _caOpenUnitBooking(b,code,day){
     foot:`<button class="btn ghost" type="button" data-cancel>关闭</button>`});
   ov.querySelector('[data-cancel]').onclick=()=>ov.uxClose();
 };
+
+/* ═══ 改派拖拽：把单元行「已订」格子直接拖到同营位「空闲」格子改换单元 ═══
+   鼠标与触摸统一走 Pointer Events：按下后位移超过阈值才算拖拽，不足阈值原样放行点击
+   （保留「点已订格子看订单」的原行为）。松手 = 确认弹窗 + PATCH /camp-bookings/{id}/assign
+   （与「单元占用 / 改派」弹窗同一个端点，改派保持租期不变、整单换单元）。
+   触摸端只给单预订的已订格子关 touch-action，横向滚动仍可从其它任意格子发起。 */
+const CA_DRAG_TH=7;
+let caDrag=null,caDragSwallow=false;
+document.addEventListener('click',e=>{
+  if(!caDragSwallow)return;
+  caDragSwallow=false;e.preventDefault();e.stopPropagation();
+},true);
+function _caDragBookingOf(cell){
+  const pid=Number(cell.dataset.caPid),code=decodeURIComponent(cell.dataset.caCode||''),day=cell.dataset.caDay||'';
+  const u=(_caUnitsMap()[pid]||{units:{}});
+  const list=((u.units||{})[code]||{})[day]||[];
+  return list.length===1?{b:list[0],pid,code,day}:null;
+}
+function _caDragTargets(pid,fromCode){
+  return [...document.querySelectorAll('.ca-cell.is-unit.av')].filter(el=>
+    Number(el.dataset.caPid)===pid&&decodeURIComponent(el.dataset.caCode||'')!==fromCode);
+}
+function caDragCleanup(d){
+  d=d||caDrag;if(!d)return;
+  if(d.cell)d.cell.classList.remove('is-dragging');
+  if(d.ghost)d.ghost.remove();
+  (d.targets||[]).forEach(t=>t.classList.remove('ca-drop-ok','ca-drop-hover'));
+  if(d.hover)d.hover.classList.remove('ca-drop-hover');
+}
+document.addEventListener('pointerdown',e=>{
+  if(e.button!==undefined&&e.button!==0)return;
+  const cell=e.target&&e.target.closest?e.target.closest('.ca-cell.is-unit.ca-drag'):null;
+  if(!cell||cell.disabled)return;
+  const info=_caDragBookingOf(cell);
+  if(!info)return;
+  caDrag={cell,info,x0:e.clientX,y0:e.clientY,active:false,ghost:null,targets:[],hover:null};
+},{passive:true});
+document.addEventListener('pointermove',e=>{
+  if(!caDrag)return;
+  if(!caDrag.active){
+    if(Math.hypot(e.clientX-caDrag.x0,e.clientY-caDrag.y0)<CA_DRAG_TH)return;
+    caDrag.active=true;caDragSwallow=false;
+    const g=document.createElement('div');g.className='ca-drag-ghost';
+    g.textContent='改派 · 拖到同营位空闲格子松手';
+    document.body.appendChild(g);caDrag.ghost=g;
+    caDrag.cell.classList.add('is-dragging');
+    caDrag.targets=_caDragTargets(caDrag.info.pid,caDrag.info.code);
+    caDrag.targets.forEach(t=>t.classList.add('ca-drop-ok'));
+  }
+  const g=caDrag.ghost;
+  g.style.left=(e.clientX+14)+'px';g.style.top=(e.clientY+16)+'px';
+  const el=document.elementFromPoint(e.clientX,e.clientY);
+  const t=el&&el.closest?el.closest('.ca-cell.ca-drop-ok'):null;
+  if(caDrag.hover&&caDrag.hover!==t)caDrag.hover.classList.remove('ca-drop-hover');
+  if(t)t.classList.add('ca-drop-hover');
+  caDrag.hover=t;
+},{passive:true});
+document.addEventListener('pointerup',async e=>{
+  if(!caDrag)return;
+  const d=caDrag;caDrag=null;
+  if(!d.active)return;                        /* 没动够阈值 → 原样走点击 */
+  caDragSwallow=true;                         /* 吞掉拖拽后的多余 click，防误关弹层 */
+  const t=d.hover;
+  caDragCleanup(d);
+  if(!t){toast('松手处不是同营位的空闲格子，改派未生效');return;}
+  const toCode=decodeURIComponent(t.dataset.caCode||'');
+  const {b,pid,code}=d.info;
+  const qty=Math.max(1,Number(b.qty||1));
+  if(qty>1){
+    toast('该预订占 '+qty+' 个单元，请在弹窗里一次改齐');
+    caOpenUnits(pid,String(b.check_in||''),String(b.check_out||b.check_in||''));
+    return;
+  }
+  const stay=String(b.check_in||'')+(b.check_out&&b.check_out!==b.check_in?' → '+String(b.check_out):'');
+  const ok=await showConfirm({title:'确认改派',message:`把 ${stay} ${b.guest_name?('「'+b.guest_name+'」的'):''}预订 #${Number(b.id)} 从 ${code} 改派到 ${toCode}？改派后整段租期都用新单元（租期不变）；若租期内新单元某天已被占用会被拒绝。`});
+  if(!ok)return;
+  try{
+    await api(`/api/club/${CLUB}/camp-bookings/${Number(b.id)}/assign`,
+      {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({units:[toCode]})});
+    toast('已改派到 '+toCode);
+    if(typeof loadOverview==='function')await loadOverview();
+  }catch(err){showAlert({title:'改派失败',message:err.message||''});}
+},{passive:true});
+document.addEventListener('pointercancel',()=>{if(caDrag){caDragCleanup(caDrag);caDrag=null;}},{passive:true});
 
 /* ===================== 通用：卡片列表 + 搜索 + 空态 + 弹层表单 ===================== */
 function _listCard({title,desc,newFn,newLabel,rowsFn,emptyTitle,emptySub}){
