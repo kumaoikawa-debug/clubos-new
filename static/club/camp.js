@@ -1607,21 +1607,26 @@ function _orderActions(o){
   return det;
 }
 function caOrderRows(){
-  const rows=CAMP_ORDERS.filter(_orderMatch).map(o=>{
+  /* 2026-12-08 列表化改版：卡片栅格 → 表格形式（一行一单、新单在前），
+     订单多时可纵向扫读 + 搜索/筛选定位；窄屏横向滚动不换行折断。 */
+  const list=CAMP_ORDERS.filter(_orderMatch).slice().sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))||Number(b.id||0)-Number(a.id||0));
+  const rows=list.map(o=>{
     const st=o.status||'',items=(o.items||[]).map(x=>`${esc(x.title||'')} ×${x.qty}`).join('、');
-    const cats=_orderCats(o).map(c=>`<span class="ca-tag soft">${c}</span>`).join('');
-    return `<div class="ca-item"><div class="ca-item__top"><div class="ca-item__n">${esc(o.orderNo||'')}</div>
-      <span class="ca-tag ${st==='paid'?'':st==='pending_payment'?'amber':(st==='checked_in'||st==='completed')?'green':'grey'}">${esc(CA_ORDER_ST[st]||st)}</span></div>
-      ${cats?`<div class="ca-item__cats">${cats}</div>`:''}
-      <div class="ca-item__meta" style="margin-top:8px">
-        ${esc(o.createdAt||'')} · 联系人 ${esc(o.guestName||'')} ${esc(o.guestPhone||'')}<br>
-        ${items}<br>
-        商品 ¥${_money(o.goodsAmount)}${Number(o.memberDiscount)?' − 会员 ¥'+_money(o.memberDiscount):''}${Number(o.clubPointDiscount)?' − 积分 ¥'+_money(o.clubPointDiscount):''}${Number(o.voucherDiscount)?' − 券 ¥'+_money(o.voucherDiscount):''}${Number(o.depositAmount)?' + 押金 ¥'+_money(o.depositAmount):''}
-        · <b>合计 ¥${_money(o.total)}</b> · 送 ${Number(o.pointsEarned||0)} 积分
-      </div>
-      <div class="ca-item__foot">${_orderActions(o)}</div></div>`;
+    const cats=_orderCats(o).map(c=>`<span class="ca-tag soft">${c}</span>`).join('')||'<span class="sub">—</span>';
+    const moneyLine=`商品 ¥${_money(o.goodsAmount)}${Number(o.memberDiscount)?' − 会员 ¥'+_money(o.memberDiscount):''}${Number(o.clubPointDiscount)?' − 积分 ¥'+_money(o.clubPointDiscount):''}${Number(o.voucherDiscount)?' − 券 ¥'+_money(o.voucherDiscount):''}${Number(o.depositAmount)?' + 押金 ¥'+_money(o.depositAmount):''} · 送 ${Number(o.pointsEarned||0)} 积分`;
+    return `<tr>
+      <td><b>${esc(o.orderNo||'')}</b></td>
+      <td><span class="ca-tag ${st==='paid'?'':st==='pending_payment'?'amber':(st==='checked_in'||st==='completed')?'green':'grey'}">${esc(CA_ORDER_ST[st]||st)}</span></td>
+      <td>${cats}</td>
+      <td class="sub">${esc(o.createdAt||'')}</td>
+      <td>${esc(o.guestName||'—')}${o.guestPhone?`<div class="sub">${esc(o.guestPhone)}</div>`:''}</td>
+      <td style="white-space:normal;min-width:170px">${items||'—'}</td>
+      <td><b style="color:#1d7a4f">¥${_money(o.total)}</b><div class="sub" style="white-space:normal;max-width:260px">${moneyLine}</div></td>
+      <td>${_orderActions(o)}</td>
+    </tr>`;
   }).join('');
-  return rows||'<div class="ca-empty"><b>没有匹配的营地订单</b>调整筛选条件，或 C 端下单后会显示在这里。</div>';
+  if(!rows)return '<div class="ca-empty"><b>没有匹配的营地订单</b>调整筛选条件，或 C 端下单后会显示在这里。</div>';
+  return `<div style="overflow-x:auto"><table class="table"><thead><tr><th>订单号</th><th>状态</th><th>分类</th><th>下单时间</th><th>联系人</th><th>预订明细</th><th>金额</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 async function loadCampOrders(){
   const box=$('#campPane');if(!box)return;
@@ -1635,7 +1640,7 @@ async function loadCampOrders(){
       <button class="ca-btn primary sm" type="button" onclick="caRedeemScan()">📷 扫码核销</button>
       <button class="ca-btn ghost sm" type="button" onclick="caReload()">↻ 刷新</button></div></div>
     <div class="ca-chips">${chips}</div>
-    <div class="ca-list" id="caList">${caOrderRows()}</div></div>`;
+    <div id="caList" style="margin-top:14px">${caOrderRows()}</div></div>`;
   CA_ROWS_FN=caOrderRows;
 }
 window.caSetOrderCat=function(k){CA_ORDER_CAT_CUR=k;const b=$('#caList');if(b&&CA_ROWS_FN)b.innerHTML=CA_ROWS_FN();
