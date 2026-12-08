@@ -19,6 +19,10 @@ class BenefitEngine:
     TARGET_TYPES = ('all_clubs', 'all_users', 'club', 'city')
     # 发放方式：后台直接发放 / 用户自己领取
     CLAIM_MODES = ('grant', 'claim')
+    # 领取方式（2026-12-08）：grant=仅后台发放 / manual=顾客在小程序「可领取」里主动领 /
+    # auto_popup=打开小程序自动弹领取窗（未领过才弹）。manual/auto 的 claim_mode 派生为 claim。
+    CLAIM_CHANNELS = ('grant', 'manual', 'auto_popup')
+    AUTO_POPUP_CHANNEL = 'auto_popup'
     # 券形态：直接抵（无门槛）/ 满多少减多少 / 折扣券（2026-10-26，订单打 N 折）
     COUPON_MODES = ('fixed', 'threshold', 'discount')
 
@@ -235,7 +239,19 @@ class BenefitEngine:
             raise ValueError('按城市投放必须选择城市')
         if target_type=='club' and target_club_id is None:
             raise ValueError('定向俱乐部投放必须选择俱乐部')
-        claim_mode=str(payload.get('claimMode') or 'grant').strip()
+        # 领取方式（2026-12-08）：newUserOnly 之外新增「怎么领」。
+        # claimChannel=manual/auto_popup 表示对顾客开放领取 → claim_mode 派生为 claim；
+        # 未传时保持历史行为（payload.claimMode 或 grant），存量券不受影响。
+        claim_channel=str(payload.get('claimChannel') or '').strip()
+        if claim_channel and claim_channel not in self.CLAIM_CHANNELS:
+            raise ValueError('领取方式不合法')
+        if claim_channel:
+            claim_mode='claim' if claim_channel in ('manual','auto_popup') else 'grant'
+        else:
+            claim_mode=str(payload.get('claimMode') or 'grant').strip()
+            # 兼容旧 payload：没传 claimChannel 时按 claim_mode 反推一个 channel，
+            # 这样老券在 C 端「可领取」里的行为完全不变（claim→manual，grant→grant）。
+            claim_channel='manual' if claim_mode=='claim' else 'grant'
         if claim_mode not in self.CLAIM_MODES: raise ValueError('发放方式不合法')
         image_key=str(payload.get('imageKey') or 'sunrise').strip()
         if image_key not in self.COUPON_IMAGE_KEYS: image_key='sunrise'
@@ -337,9 +353,9 @@ class BenefitEngine:
                      store_scope,dining_modes,wechat_delivery,discount_coupon_type,max_discount_amount,
                      threshold_scope,deduction_scope,redeemable_product_type,selected_product,
                      scope_ref_kind,scope_ref_id,camp_scope,camp_scope_ids,validity_type,valid_days,
-                     claim_audience,per_user_daily_limit,new_user_only)
+                     claim_audience,per_user_daily_limit,new_user_only,claim_channel)
                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
-                            ?,?,?,?,?,?,?,?,?)''',(
+                            ?,?,?,?,?,?,?,?,?,?)''',(
             owner_type,owner_club_id,target_club_id,title,payload.get('description'),benefit_type,
             applies_to,
             points_type,cost,cash_value,stock,payload.get('status','active'),
@@ -349,7 +365,7 @@ class BenefitEngine:
             store_scope,dining_modes_json,wechat_delivery,discount_coupon_type,max_discount_amount,
             threshold_scope,deduction_scope,redeemable_product_type,selected_product,
             scope_ref_kind,scope_ref_id,camp_scope,camp_scope_ids,validity_type,valid_days,
-            claim_audience,per_user_daily_limit,new_user_only))
+            claim_audience,per_user_daily_limit,new_user_only,claim_channel))
         return int(c.execute('SELECT last_insert_rowid()').fetchone()[0])
 
     def list_for_club(self,c,*,club_id:int,include_inactive:bool=False,include_platform:bool=True)->list[dict[str,Any]]:
@@ -615,6 +631,12 @@ class BenefitEngine:
 
     def coupon_scope_ok(self, benefit, *, city=None, club_id=None) -> bool:
         """投放范围判定：圈人用（领取时校验一次，发到手里的券不再复查城市）。"""
+        # 俱乐部自建券只在本俱乐部的 C 端可见（2026-12-08）：owner_club_id 是硬边界，
+        # 不论 target_type 如何都不能串到别的俱乐部；平台券不受此限。
+        if str((benefit or {}).get('owner_type') or '') == 'CLUB':
+            oc = (benefit or {}).get('owner_club_id')
+            if oc is None or club_id is None or int(oc) != int(club_id):
+                return False
         target_type = str((benefit or {}).get('target_type') or 'all_clubs')
         if target_type == 'club':
             tc = (benefit or {}).get('target_club_id')
@@ -663,10 +685,16 @@ class BenefitEngine:
         return dict(r) if r else None
 
     def claimable_coupons(self, c, *, user_id: int, city=None, club_id=None) -> list[dict[str, Any]]:
-        """C 端「领券中心」：当前用户能领的券。"""
+        """C 端「领券中心」：当前用户能领的券。
+
+        2026-12-08：俱乐部自建券（owner_type='CLUB'）只要领取方式是 manual/auto_popup
+        也要出现在小程序「可领取」里——这是老板自己建的券，成本由俱乐部承担。
+        平台券仍按原口径（定向俱乐部/城市由 coupon_scope_ok 判定）。
+        """
         rows = c.execute("""SELECT * FROM member_benefits
-                            WHERE owner_type='PLATFORM' AND status='active' AND claim_mode='claim'
+                            WHERE status='active' AND claim_mode='claim'
                               AND benefit_type IN ('activity_coupon','gear_coupon')
+                              AND (owner_type='PLATFORM' OR owner_type='CLUB')
                             ORDER BY id DESC""").fetchall()
         out = []
         for r in rows:
@@ -685,6 +713,8 @@ class BenefitEngine:
                 continue
             b['remain'] = None if stock is None else int(stock)
             b['claimedCount'] = int(b['claimed_count'] or 0)
+            # 下发领取方式：auto_popup 的券小程序打开时会自动弹领取窗。
+            b['claimChannel'] = str(b.get('claim_channel') or 'manual')
             out.append(b)
         return out
 
@@ -735,9 +765,10 @@ class BenefitEngine:
         if not b or b['status'] != 'active':
             raise ValueError('优惠券不存在或已下架')
         if str(b.get('claim_mode') or 'grant') != 'claim':
-            raise ValueError('该券由总平台定向发放，不可自行领取')
-        if b['owner_type'] != 'PLATFORM':
-            raise ValueError('只有总平台发的券可以公开领取')
+            raise ValueError('该券为后台发放，不可自行领取')
+        # 2026-12-08：俱乐部自建券（manual/auto_popup）也允许顾客自行领取。
+        if b['owner_type'] not in ('PLATFORM', 'CLUB'):
+            raise ValueError('该券不可公开领取')
         if self._expired(b):
             raise ValueError('该券已过期或尚未开始')
         if not self.coupon_scope_ok(b, city=city, club_id=club_id):
@@ -750,7 +781,10 @@ class BenefitEngine:
         if _lim: raise ValueError(_lim)
         # 定向俱乐部的券记在该俱乐部名下，其余（城市 / 全平台）记 0 = 平台直发，
         # display_club_id=0 的平台券在所有俱乐部都能用。
-        return self._issue(c, b, user_id, int(b.get('target_club_id') or 0))
+        # 成本归属（2026-12-08）：俱乐部自建券由俱乐部承担，平台券仍由平台承担。
+        funding = 'CLUB' if b['owner_type'] == 'CLUB' else 'PLATFORM'
+        return self._issue(c, b, user_id, int(b.get('target_club_id') or b.get('owner_club_id') or 0),
+                           funding=funding)
 
     def grant_coupon(self, c, *, benefit_id: int, user_ids: list[int], club_id: int = 0) -> dict[str, Any]:
         """后台群发：给一批用户各发一张（成本总平台承担）。

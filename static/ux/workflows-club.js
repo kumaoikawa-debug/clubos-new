@@ -250,15 +250,20 @@ function couponScopeParse(v){
   if(!id||!allowed[k])return {scopeRefKind:'',scopeRefId:null};
   return {scopeRefKind:allowed[k],scopeRefId:id};
 }
-/* 多营地适用：只有老板名下确实有多家营地时才给「仅指定营地」选项（用户明确要求）。 */
+/* 多营地适用（2026-12-08 用户要求）：改为「手动勾选适用营地」，不再默认全选/默认全部可用。
+   · checkboxes 多选，默认不勾 = 不限制（券在该范围全部营地可用）；勾了哪几家就只在哪几家可用。
+   · 即便只有一家营地也让用户自己勾，不再写死「全部营地适用」。
+   · 提交时由 couponBuildBase 按勾选结果派生 camp_scope=specified/all + camp_scope_ids。 */
 function couponCampFields(o,d={}){
-  const camps=o.camps||[],multi=camps.length>1;
+  const camps=o.camps||[];
   let cur=[];try{cur=JSON.parse(d.camp_scope_ids||'[]')}catch(e){cur=[]}
-  const out=[{name:'campScope',label:'多营地适用',type:'select',full:true,value:d.camp_scope||'all',
-    options:[{value:'all',label:'全部营地适用'},...(multi?[{value:'specified',label:'仅指定营地适用'}]:[])],
-    help:multi?'你名下有多家营地，可以限定这张券只能在其中一家使用。':'当前只有一家营地，默认全部营地适用。'}];
-  if(multi)out.push({name:'campScopeId',label:'选择适用营地',type:'dropdown',full:true,
-    value:String(cur[0]||camps[0].id||''),options:camps.map(x=>({value:String(x.id),label:x.name||('#'+x.id)}))});
+  const out=[];
+  if(camps.length){
+    out.push({name:'campScopeIds',label:'多营地适用（勾选适用营地）',type:'checkboxes',full:true,
+      value:(cur||[]).map(String).join(','),
+      options:camps.map(x=>({value:String(x.id),label:x.name||('#'+x.id)})),
+      help:'手动勾选这张券适用的营地（可多选）；不勾选 = 不限营地，在适用范围内全部营地都能用。'});
+  }
   return out;
 }
 function couponValidityFields(d={}){
@@ -282,8 +287,22 @@ function couponValidityFields(d={}){
       when:{field:'validityType',in:['fixed']},help:'点日历选择；留空表示券长期有效。'}
   ];
 }
+/* 领取方式（2026-12-08 用户要求）：券建好后必须明确「怎么领」。
+   · grant      = 仅后台发放，顾客不可自领（存量券默认）
+   · manual     = 顾客在小程序「我的-券-可领取」里主动领取
+   · auto_popup = 未领过这张券的用户打开小程序时自动弹领取窗
+   两种顾客领取方式都可以在「可领取」列表里看到。 */
+function couponClaimChannelField(d={}){
+  return {name:'claimChannel',label:'领取方式',type:'select',full:true,required:true,
+    value:d.claim_channel||'manual',
+    options:[{value:'manual',label:'手动领取（顾客在小程序「可领取」里领）'},
+             {value:'auto_popup',label:'自动领取（打开小程序自动弹领取窗）'},
+             {value:'grant',label:'仅后台发放（顾客不可自行领取）'}],
+    help:'选「自动领取」时，未领取过这张券的用户打开小程序会自动弹出领取弹窗；三种方式都可在「可领取」列表查看。'};
+}
 function couponClaimFields(d={}){
   return [
+    couponClaimChannelField(d),
     {name:'claimAudience',label:'可领取人群',type:'select',full:true,required:true,value:d.claim_audience||'all',
       options:[{value:'all',label:'所有人（会员 + 非会员）'},{value:'member',label:'仅会员'},
                {value:'non_member',label:'仅非会员'},{value:'new_user',label:'仅新用户'}]},
@@ -296,7 +315,9 @@ function couponClaimFields(d={}){
 function couponBuildBase(d,mode,extra){
   extra=extra||{};
   const sp=couponScopeParse(d.scopeRef);
-  const specified=d.campScope==='specified';
+  /* 多营地勾选：checkboxes 提交逗号分隔的营地 id；勾了才 specified，没勾 = 全部。 */
+  const campIds=String(d.campScopeIds||'').split(',').map(x=>Number(x)).filter(x=>x>0);
+  const specified=campIds.length>0;
   /* #869 适用范围与具体产品彻底解耦：appliesTo 只由经营者自己选的大类决定，
      不再被「指定对象」反推覆盖；不选具体产品时 scopeRef 为空、大类照常生效。 */
   const applies=(['activity','camp','all'].indexOf(d.appliesTo)>=0)?d.appliesTo:'all';
@@ -304,7 +325,7 @@ function couponBuildBase(d,mode,extra){
     title:d.title,benefitType:'activity_coupon',appliesTo:applies,mode,
     scopeRefKind:sp.scopeRefKind,scopeRefId:sp.scopeRefId,
     campScope:specified?'specified':'all',
-    campScopeIds:specified&&d.campScopeId?[Number(d.campScopeId)]:[],
+    campScopeIds:specified?campIds:[],
     validityType:d.validityType||'fixed',
     validDays:Number(d.validDays||0),
     validFrom:d.validFrom||null,validTo:d.validTo||null,
@@ -320,7 +341,10 @@ function couponBuildBase(d,mode,extra){
     /* #860：券本身不带任何积分门槛。pointsCost 固定 0，仅为兼容历史列。 */
     pointsCost:0,
     stock:(d.stock===''||d.stock==null)?null:Number(d.stock),
-    description:d.description||'',pointsType:'club',claimMode:'grant'
+    description:d.description||'',pointsType:'club',
+    /* 领取方式（2026-12-08）：新券默认手动领取；claimMode 由 channel 派生交后端二次确认。 */
+    claimChannel:d.claimChannel||'manual',
+    claimMode:(d.claimChannel&&d.claimChannel!=='manual'&&d.claimChannel!=='auto_popup')?'grant':'claim'
   },extra);
 }
 async function couponCreateFlow(title,mode,buildFields){
@@ -425,12 +449,14 @@ window.couponDetail=async id=>{
   const kindCn=({activity:'活动',camp:'营地',pitch:'营位',product:'商品',category:'商品分类',
     camp_product:'营地商品',activity_category:'活动分类'})[b.scope_ref_kind]||'';
   const audienceCn=({all:'所有人（会员 + 非会员）',member:'仅会员',non_member:'仅非会员',new_user:'仅新用户'})[b.claim_audience]||'所有人';
+  const channelCn=({grant:'仅后台发放',manual:'手动领取（可领取列表）',auto_popup:'自动领取（打开小程序弹窗）'})[b.claim_channel||'grant']||'仅后台发放';
   const validCn=b.validity_type==='relative'?('领券后 '+(b.valid_days||0)+' 天内可用'):couponValidCn(b);
   const rows=[
     ['ID',b.id],['名称',b.title],
     ['券形态',({threshold:'满减优惠券',discount:'折扣券',fixed:'商品兑换券'})[b.mode]||b.mode],
     ['适用范围',scopeCn+(kindCn?(' · 指定' + kindCn + ' #' + b.scope_ref_id):'')],
-    ['多营地适用',b.camp_scope==='specified'?('仅指定营地 · '+(b.camp_scope_ids||'[]')):'全部营地适用'],
+    ['多营地适用',b.camp_scope==='specified'?('指定营地 · '+(b.camp_scope_ids||'[]')):'不限营地'],
+    ['领取方式',channelCn],
     ['权益',b.mode==='threshold'?`满 ${money(b.threshold_amount)} 减 ${money(b.cash_value)}`:(b.mode==='discount'?`${Number(b.discount_percent||0)}%（最高抵 ${b.max_discount_amount?money(b.max_discount_amount):'不限'}）`:`价值 ${money(b.cash_value)}`)],
     ['有效期',validCn],
     ['可领取人群',audienceCn+(b.new_user_only?' · 仅新用户':'')],

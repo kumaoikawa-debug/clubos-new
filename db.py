@@ -506,6 +506,10 @@ def _run_compat_migrations(c):
     _ensure_column(c,'member_benefits','claim_audience',"claim_audience TEXT NOT NULL DEFAULT 'all'")
     _ensure_column(c,'member_benefits','per_user_daily_limit','per_user_daily_limit INTEGER NOT NULL DEFAULT 0')
     _ensure_column(c,'member_benefits','new_user_only','new_user_only INTEGER NOT NULL DEFAULT 0')
+    # 券领取方式（2026-12-08）：grant=仅后台发放 / manual=顾客在小程序「可领取」里主动领 /
+    # auto_popup=打开小程序自动弹领取窗。默认 grant 保持存量券行为不变；
+    # 新建券由经营者在表单里选，claim_mode 由它派生（manual/auto → claim）。
+    _ensure_column(c,'member_benefits','claim_channel',"claim_channel TEXT NOT NULL DEFAULT 'grant'")
     # 领券后 N 天生效的券，实发时把绝对起止日落到发放记录上（模板上不能写死，
     # 否则所有顾客共用同一天）。列名特意避开 valid_from/valid_to，防止 eligible_vouchers
     # 里 r.* 与 b.valid_from 同名被 dict() 覆盖。

@@ -844,6 +844,7 @@ CREATE TABLE IF NOT EXISTS member_benefits (
   claim_audience TEXT NOT NULL DEFAULT 'all', -- all/member/non_member/new_user
   per_user_daily_limit INTEGER NOT NULL DEFAULT 0, -- 0=不限
   new_user_only INTEGER NOT NULL DEFAULT 0,   -- 1=仅限从未下过单的新用户
+  claim_channel TEXT NOT NULL DEFAULT 'grant',-- 领取方式：grant=后台发放/manual=主动领取/auto_popup=打开小程序自动弹窗
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(owner_club_id) REFERENCES clubs(id),

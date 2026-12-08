@@ -4756,7 +4756,7 @@ def club_update_benefit(club_id:int,benefit_id:int,payload:dict=Body(...)):
         'thresholdScope':'threshold_scope','deductionScope':'deduction_scope',
         'redeemableProductType':'redeemable_product_type','selectedProduct':'selected_product',
         'mode':'mode','discountPercent':'discount_percent','thresholdAmount':'threshold_amount',
-        'face':'face_json'})
+        'face':'face_json','claimChannel':'claim_channel'})
     # 允许更新的列（含基础列与新 Word 列）；不在白名单内的键静默忽略，避免误改内部字段。
     _ALLOWED={'title','description','points_cost','cash_value','stock','status','threshold_amount',
         'discount_percent','valid_from','valid_to','mode','applies_to','benefit_type',
@@ -4778,6 +4778,11 @@ def club_update_benefit(club_id:int,benefit_id:int,payload:dict=Body(...)):
         if not b: raise HTTPException(404,'优惠券不存在或不属于本俱乐部')
         # #860：合并态校验，防止写出「relative 效期却没天数」的永不过期券
         merged=dict(b,**merged_patch)
+        # 领取方式改动时同步派生 claim_mode，避免出现 channel=manual 但 mode=grant 的矛盾态。
+        if 'claim_channel' in merged_patch:
+            _derived='claim' if str(merged_patch['claim_channel']) in ('manual','auto_popup') else 'grant'
+            if _derived != str(b.get('claim_mode') or 'grant'):
+                sets.append('claim_mode=?'); vals.append(_derived); merged['claim_mode']=_derived
         _validate_coupon_patch(merged)
         # #877 主体归属闸门：PATCH 同样能把券改成「指向平台装备商品」，与 POST 同口径。
         # 只在本次确实改了适用范围字段时才校验，避免历史脏券连「改个标题」都做不了。
@@ -12337,7 +12342,8 @@ _COUPON_PATCH_ALIAS = {
 # #860：PATCH 时把前端下拉/选择值归一成数据库列的类型，避免 list 直接进 TEXT 列、
 # 或者「是/否」字符串被当成布尔真值写进 INTEGER。俱乐部券与平台券共用。
 _COUPON_NEW_COLS = ('scope_ref_kind','scope_ref_id','camp_scope','camp_scope_ids',
-                    'validity_type','valid_days','claim_audience','per_user_daily_limit','new_user_only')
+                    'validity_type','valid_days','claim_audience','per_user_daily_limit','new_user_only',
+                    'claim_channel')
 
 def _normalize_coupon_col(col, v):
     if col == 'camp_scope_ids':
@@ -12358,6 +12364,7 @@ _COUPON_ENUM_COLS = {
     'camp_scope': ('all','specified'),
     'validity_type': ('fixed','relative'),
     'claim_audience': ('all','member','non_member','new_user'),
+    'claim_channel': ('grant','manual','auto_popup'),
 }
 
 def _validate_coupon_patch(merged):
@@ -12453,6 +12460,11 @@ def platform_update_coupon(coupon_id: int, payload: dict = Body(...)):
         # 防止 PATCH 把装备券改成折扣形态（前端也会置灰，这里兜底）。
         if merged.get('mode') == 'discount' and merged.get('benefit_type') == 'gear_coupon':
             raise HTTPException(400, '折扣券只支持活动报名券，装备券不能设为折扣券')
+        # 领取方式改动时同步派生 claim_mode（与俱乐部端 PATCH 同口径）。
+        if 'claim_channel' in payload:
+            _derived='claim' if str(payload['claim_channel']) in ('manual','auto_popup') else 'grant'
+            if _derived != str(b.get('claim_mode') or 'grant'):
+                sets.append('claim_mode=?'); vals.append(_derived); merged['claim_mode']=_derived
         # #860：与 _create 同口径校验适用范围 / 效期 / 领用限制，防止 PATCH 写出
         # 「relative 效期却没有天数」这类会让券永不过期的脏数据。
         _validate_coupon_patch(merged)
