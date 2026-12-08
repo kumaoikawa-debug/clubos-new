@@ -1626,7 +1626,7 @@ function caOrderRows(){
     </tr>`;
   }).join('');
   if(!rows)return '<div class="ca-empty"><b>没有匹配的营地订单</b>调整筛选条件，或 C 端下单后会显示在这里。</div>';
-  return `<div style="overflow-x:auto"><table class="table"><thead><tr><th>订单号</th><th>状态</th><th>分类</th><th>下单时间</th><th>联系人</th><th>预订明细</th><th>金额</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div style="overflow-x:auto"><table class="table" data-ux-skip="1"><thead><tr><th>订单号</th><th>状态</th><th>分类</th><th>下单时间</th><th>联系人</th><th>预订明细</th><th>金额</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 async function loadCampOrders(){
   const box=$('#campPane');if(!box)return;
@@ -1635,12 +1635,13 @@ async function loadCampOrders(){
   const chips=CA_ORDER_CAT.map(([k,t])=>`<button class="ca-chip ${CA_ORDER_CAT_CUR===k?'on':''}" type="button" onclick="caSetOrderCat('${k}')">${t}</button>`).join('');
   box.innerHTML=`<div class="ca-card"><div class="ca-card__head"><div>
       <div class="ca-card__t">营地订单 · 共 ${CAMP_ORDERS.length} 笔</div>
-      <div class="ca-card__s">营位 / 租赁装备 / 小站商品统一进一张订单，金额与会员权益由系统重算。待支付订单 30 分钟未付款会自动释放房态与库存。按「营位 / 租赁 / 其它销售」筛选，已支付订单可确认入住（登记押金），已入住可办理退房（退押金并结算）。</div></div>
-      <div class="ca-tools"><div class="ca-search"><input class="ca-input" type="search" placeholder="搜索订单号 / 联系人" oninput="caSearch(this.value)"></div>
+      <div class="ca-card__s">营位 / 租赁装备 / 小站商品统一进一张订单，金额与会员权益由系统重算。待支付订单 30 分钟未付款会自动释放房态与库存。已支付订单可确认入住（登记押金），已入住可办理退房（退押金并结算）。</div></div></div>
+    <div class="ca-toolbar" style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+      <div class="ca-search"><input class="ca-input" type="search" placeholder="搜索订单号 / 联系人" oninput="caSearch(this.value)"></div>
+      <div class="ca-chips" style="padding:0">${chips}</div>
       <button class="ca-btn primary sm" type="button" onclick="caRedeemScan()">📷 扫码核销</button>
-      <button class="ca-btn ghost sm" type="button" onclick="caReload()">↻ 刷新</button></div></div>
-    <div class="ca-chips">${chips}</div>
-    <div id="caList" style="margin-top:14px">${caOrderRows()}</div></div>`;
+      <button class="ca-btn ghost sm" type="button" onclick="caReload()">↻ 刷新</button></div>
+    <div id="caList" style="margin-top:0">${caOrderRows()}</div></div>`;
   CA_ROWS_FN=caOrderRows;
 }
 window.caSetOrderCat=function(k){CA_ORDER_CAT_CUR=k;const b=$('#caList');if(b&&CA_ROWS_FN)b.innerHTML=CA_ROWS_FN();
