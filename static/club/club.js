@@ -1398,7 +1398,8 @@ async function loadContent(){
     ['wechat','微信公众号图文','智能重排公众号阅读节奏；生成后可直接预览，并一键复制带格式图文到公众号编辑器'],
     ['xhs','小红书图文','文案为主：独立标题、Hook、正文与话题标签可直接复制走；另出一张 1080×1440 首页海报，并把其余现场照片裁成 3:4 九宫格配图'],
     ['poster','活动招募海报','用活动真实封面 + 智能文案在本地合成 1080×1440 海报，可直接下载'],
-    ['hero','智能主视觉海报','零上传也能生成一张符合活动调性的户外主视觉，自动设为活动封面，详情页与长图直接采用']
+    ['hero','智能主视觉海报','零上传也能生成一张符合活动调性的户外主视觉，自动设为活动封面，详情页与长图直接采用'],
+    ['minicode','活动小程序码','每场活动生成专属宣传码，扫码直达该活动详情页；可下载打印到海报/物料，已自动放入下方内容中心']
   ];
   $('#channelArea').innerHTML=cards.map(x=>`<div class="card channel-card"><div><strong>${x[1]}</strong><p>${x[2]}</p><div class="sub">当前活动：${esc(a.title)}</div></div><button class="btn secondary" onclick="genOrHero('${x[0]}',${a.id})">智能生成</button></div>`).join('');
   renderRecapPanel();
@@ -1426,7 +1427,39 @@ async function deleteContentAsset(assetId){
   });
 }
 function channelLabel(c){return (window.ChannelRender&&ChannelRender.label(c))||c}
-async function genOrHero(ch,id){ if(ch==='hero'){await aiGenerateHero(id);return;} return genChannel(ch,id); }
+async function genOrHero(ch,id){ if(ch==='hero'){await aiGenerateHero(id);return;} if(ch==='minicode'){await genMiniCode(id);return;} return genChannel(ch,id); }
+
+/* 活动小程序码（2026-12-05）：生成 → 弹层预览大图 / 下载 / 复制路径。
+   后端可插拔：有微信凭证为真小程序码（扫码进小程序活动详情），无凭证为 H5 二维码；
+   结果自动写进 content_assets(channel='minicode')，在下方内容中心可见、可删除。 */
+async function genMiniCode(id){
+  await uxFlow('genMiniCode',async()=>{
+    try{
+      toast('正在生成活动小程序码…');
+      const r=await api(`/api/club/${CLUB}/activities/${id}/minicode`,{method:'POST'});
+      await showMiniCode(r);
+      await loadContent();
+    }catch(e){showAlert({title:'生成失败',message:e.message})}
+  });
+}
+async function showMiniCode(d){
+  const mode=d.mode==='wx'?'微信官方小程序码':'H5 活动二维码';
+  const tip=d.note||'';
+  const body=`<div style="text-align:center">
+    <img src="${esc(d.imageUrl||'')}" alt="活动小程序码" style="width:240px;max-width:100%;border:1px solid #e4e8ee;border-radius:8px">
+    <div class="sub" style="margin-top:10px">${esc(mode)} · ${esc(d.activityTitle||'')}</div>
+    <div class="sub" style="margin-top:6px;line-height:1.6">${esc(tip)}</div>
+    <div class="sub" style="margin-top:6px">扫码路径：${esc(d.page||'')}　scene：${esc(d.scene||'')}</div>
+  </div>`;
+  const ov=uxDialog({title:'活动小程序码',body,
+    foot:'<button class="btn" type="button" id="miniCodeDl">下载图片</button><button class="btn secondary" type="button" id="miniCodeCopy">复制图片路径</button><button class="btn ghost" type="button" data-ok>关闭</button>'});
+  ov.querySelector('#miniCodeDl').onclick=()=>window.open(d.imageUrl,'_blank');
+  ov.querySelector('#miniCodeCopy').onclick=async()=>{
+    try{await navigator.clipboard.writeText(d.imageUrl||'');toast('图片路径已复制')}
+    catch(e){toast('复制失败，请右键图片另存')}
+  };
+}
+window.genMiniCode=genMiniCode;window.showMiniCode=showMiniCode;
 /* AI 一键生成活动主视觉（通义万相，复用总平台已配的 DashScope Key）。
    零上传也能出图：解决「没照片就撑不起图文」；生成后自动设为活动封面，
    详情页封面大图 / 长图 / promoHtml 都直接采用。 */

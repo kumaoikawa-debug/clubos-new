@@ -241,3 +241,8 @@ python tests/order_info_profile_regression.py
 # 历史数据与旧调用分别由回填幂等回归 / 零副作用分支锁住。两份均自带临时库隔离。
 python tests/camp_reassign_order_sync_smoke.py
 python tests/camp_order_date_backfill_smoke.py
+
+# ── 2026-12-05 · 活动宣传小程序码（可插拔：官方小程序码 / H5 降级） ─────────
+# 每个活动生成宣传码，扫码直达活动详情并纳入宣传渠道 content_assets；
+# 无微信凭证时降级本地二维码，配凭证后重新生成自动升级；幂等不重复调用微信接口。
+python tests/activity_minicode_smoke.py

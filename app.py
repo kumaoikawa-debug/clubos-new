@@ -2655,6 +2655,109 @@ def content_delete(club_id:int,asset_id:int):
         c.execute('DELETE FROM content_assets WHERE id=? AND club_id=?',(asset_id,club_id))
     return {'ok':True}
 
+
+# ══ 活动小程序码（宣传用，2026-12-05）═════════════════════════════════════
+# 目标：每个单独的活动生成一张可宣传的小程序码，扫码直达该活动详情页，并纳入宣传渠道
+# （content_assets channel='minicode'，复用现有内容中心列表/详情/删除端点）。
+# 可插拔双模：
+#   1) 已配置微信凭证（WECHAT_MINIPROGRAM_SECRET[_<club_id>] + appid）→ 调官方
+#      wxacode.getUnlimited 生成真正的小程序码（scene 携带活动 id，page=C 端活动详情页）。
+#   2) 未配置凭证 → 降级为本地 SVG 二维码，内容指向 H5 活动详情页（/web/detail?id=xxx），
+#      微信「扫一扫」同样可打开，功能立即可用；将来配好凭证再重新生成即自动升级为真码。
+# 图片落盘到 static/uploads/<club>/minicode/，生产环境禁 /static/uploads 裸链，
+# 统一走 /api/club/{club}/minicode-image/{fname} 俱乐部鉴权取回。
+_MINICODE_PAGE = 'pages/detail/detail'
+_MINICODE_DIR = os.path.join(_ROOT, 'static', 'uploads')
+
+def _minicode_secret(club_id:int)->tuple[str,str]:
+    """返回 (appid, secret)；未配置返回 ('','')。appid 优先俱乐部覆盖，再全局，再 C 端小程序默认值。"""
+    with conn() as c:
+        r=c.execute('SELECT appid FROM club_miniprogram WHERE club_id=?',(club_id,)).fetchone() if _table_exists(c,'club_miniprogram') else None
+    appid=(r[0] if r and r[0] else '') or os.getenv('WECHAT_MINIPROGRAM_APPID','') or 'wx4ed707893cb239a6'
+    secret=os.getenv('WECHAT_MINIPROGRAM_SECRET_%d'%club_id) or os.getenv('WECHAT_MINIPROGRAM_SECRET','')
+    return appid, secret
+
+def _table_exists(c, name:str)->bool:
+    try:return bool(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(name,)).fetchone())
+    except Exception:return False
+
+def _wx_access_token(appid:str, secret:str)->str:
+    r=httpx.get('https://api.weixin.qq.com/cgi-bin/token',
+                params={'grant_type':'client_credential','appid':appid,'secret':secret},timeout=20)
+    d=r.json()
+    if d.get('errcode'):raise HTTPException(502,'微信 access_token 获取失败：%s'%(d.get('errmsg') or d.get('errcode')))
+    return d['access_token']
+
+def _wx_minicode_bytes(token:str, scene:str, page:str)->bytes:
+    r=httpx.post('https://api.weixin.qq.com/wxa/getwxacodeunlimit',
+                 params={'access_token':token},
+                 json={'scene':scene[:32],'page':page,'width':430,'check_path':False,
+                       'auto_color':False,'is_hyaline':False},timeout=30)
+    try:d=r.json()
+    except Exception:d={}
+    if isinstance(d,dict) and d.get('errcode'):
+        raise HTTPException(502,'微信小程序码生成失败：%s'%(d.get('errmsg') or d.get('errcode')))
+    return r.content
+
+@app.post('/api/club/{club_id}/activities/{activity_id}/minicode')
+def activity_minicode_create(club_id:int,activity_id:int):
+    """为单个活动生成宣传小程序码；幂等复用：同活动已有未删除的码直接返回，不重复调用微信接口。
+    生成结果写入 content_assets(channel='minicode')，自动进入宣传渠道内容中心。"""
+    with conn() as c:
+        a=row(c.execute('SELECT id,title,status FROM activities WHERE id=? AND club_id=?',(activity_id,club_id)))
+        if not a:raise HTTPException(404,'活动不存在')
+        prev=row(c.execute("SELECT * FROM content_assets WHERE club_id=? AND activity_id=? AND channel='minicode' ORDER BY id DESC LIMIT 1",
+                           (club_id,activity_id)))
+    if prev:
+        b=jload(prev['body_json'],{})
+        return {'ok':True,'assetId':prev['id'],'reused':True,'mode':b.get('mode') or 'h5',
+                'imageUrl':b.get('imageUrl') or '','scene':b.get('scene') or '',
+                'page':b.get('page') or '',**b}
+
+    appid,secret=_minicode_secret(club_id)
+    scene='a=%d'%int(activity_id)          # ≤32 字符，C 端 detail 页 onLoad 解析
+    mode='wx'; ext='png'
+    out_dir=os.path.join(_MINICODE_DIR,str(club_id),'minicode')
+    os.makedirs(out_dir,exist_ok=True)
+    fname='act_%d_%s.%s'%(activity_id,secrets.token_hex(4),ext)
+    fpath=os.path.join(out_dir,fname)
+    if secret:
+        try:
+            token=_wx_access_token(appid,secret)
+            data=_wx_minicode_bytes(token,scene,_MINICODE_PAGE)
+            with open(fpath,'wb') as f:f.write(data)
+        except HTTPException:
+            # 微信侧失败（凭证错/配额/网络）→ 不阻断宣传，降级本地 SVG
+            mode='h5';secret=''
+    if not secret:
+        mode='h5'   # 无凭证（或微信侧失败降级）→ 记录也要如实标 h5，否则前端按真码渲染会误导
+        # H5 活动详情页：微信内扫码可直接打开；带 club_id 便于多租户定位
+        url='/web/detail?id=%d&club_id=%d'%(activity_id,club_id)
+        svg=_qr_svg(url)
+        fname=fname[:-4]+'.svg';fpath=os.path.join(out_dir,fname)
+        with open(fpath,'wb') as f:f.write(svg.encode('utf-8'))
+    image_url='/api/club/%d/minicode-image/%s'%(club_id,fname)
+    body={'mode':mode,'scene':scene,'page':_MINICODE_PAGE if mode=='wx' else '/web/detail',
+          'imageUrl':image_url,'fileName':fname,'activityId':activity_id,
+          'activityTitle':a['title'],'appid':appid if mode=='wx' else '',
+          'note':'微信官方小程序码，扫码直达活动详情' if mode=='wx' else '本地二维码，微信扫码打开 H5 活动详情；配置微信凭证后重新生成可升级为真小程序码'}
+    with conn() as c:
+        cur=c.execute('INSERT INTO content_assets(club_id,activity_id,channel,title,body_json) VALUES(?,?,?,?,?)',
+                      (club_id,activity_id,'minicode','活动小程序码 · '+str(a['title'] or ''),jdump(body)))
+        asset_id=cur.lastrowid
+    return {'ok':True,'assetId':asset_id,'reused':False,**body}
+
+@app.get('/api/club/{club_id}/minicode-image/{fname}')
+def activity_minicode_image(club_id:int,fname:str):
+    """俱乐部鉴权取回小程序码图片（prod 禁 /static/uploads 裸链）。严格校验文件名与归属。"""
+    club_or_404(club_id)
+    if not re.match(r'^act_\d+_[0-9a-f]{8}\.(png|svg)$',fname or ''):
+        raise HTTPException(400,'非法的文件名')
+    p=os.path.join(_MINICODE_DIR,str(club_id),'minicode',fname)
+    if not os.path.isfile(p):raise HTTPException(404,'小程序码不存在')
+    return FileResponse(p,media_type='image/svg+xml' if fname.endswith('.svg') else 'image/png',
+                        headers={'Cache-Control':'private, max-age=300'})
+
 @app.get('/api/club/{club_id}/registrations')
 def registrations(club_id:int):
     with conn() as c:return rows(c.execute('''SELECT r.*,a.title activity_title,u.name,u.phone,o.label occurrence_label,o.start_at,
