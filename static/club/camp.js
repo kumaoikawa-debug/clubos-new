@@ -717,26 +717,47 @@ function _detailPayload(ov){
    =============================================================================== */
 let CAMP_MWB_QUEUE=[];                       // 新建态待上传：[{qid,file,url,params}]
 let CAMP_MWB_SEQ=1;
-let CAMP_MWB_DRAFT={prompt:'',docs:[],template:'classic'};  // 重绘时保留说明 / 资料 / 版式选择
-let CAMP_MWB_TPLS=[{id:'classic',name:'经典图文'},{id:'magazine',name:'杂志大图'},{id:'spec',name:'参数优先'},{id:'story',name:'营地叙事长图'}];
-function _mwbTplName(id){const t=(CAMP_MWB_TPLS||[]).find(x=>x.id===id);return t?t.name:(id||'经典图文');}
-function _campMediaSectionHtml(kind,id){return `<div class="ca-mwb" id="caMwb" data-kind="${kind}" data-id="${id}"></div>`;}
-function _mwbCaptureDraft(){
-  const p=document.getElementById('caMwbPrompt'); if(p)CAMP_MWB_DRAFT.prompt=p.value;
-  const t=document.getElementById('caMwbTpl'); if(t)CAMP_MWB_DRAFT.template=t.value||'classic';
-  const d=document.getElementById('caMwbDocs');
-  if(d&&d.files&&d.files.length)CAMP_MWB_DRAFT.docs=[...d.files];
+let CAMP_MWB_DRAFT={detailHtml:'',dirty:false};  // 重绘时保留编辑框内容，保存成功后清空
+let CAMP_MWB_LAST_MEDIA=[];                   // 当前对象已上传照片，供编辑框插图
+let CAMP_MWB_AI_ACCESS=null;                  // dashboard.aiAccess 缓存，null=未取
+function _campMediaSectionHtml(kind,id){
+  CAMP_MWB_DRAFT={detailHtml:'',dirty:false}; CAMP_MWB_QUEUE=[]; CAMP_MWB_LAST_MEDIA=[];
+  return `<div class="ca-mwb" id="caMwb" data-kind="${kind}" data-id="${id}"></div>`;
 }
-function _mwbRestoreDraft(){
-  const p=document.getElementById('caMwbPrompt'); if(p)p.value=CAMP_MWB_DRAFT.prompt||'';
-  /* 版式模板现在是点选控件（hidden input 承接值），改值要走 uxChoiceSet 才同步高亮。 */
-  if(document.getElementById('caMwbTpl'))uxChoiceSet('#caMwbTpl',CAMP_MWB_DRAFT.template||'classic');
-  const d=document.getElementById('caMwbDocs');
-  if(d&&CAMP_MWB_DRAFT.docs.length){
-    try{const dt=new DataTransfer();CAMP_MWB_DRAFT.docs.forEach(f=>dt.items.add(f));d.files=dt.files;}catch(e){}
-    const tip=document.getElementById('caMwbDocsName');
-    if(tip)tip.textContent='已选 '+CAMP_MWB_DRAFT.docs.length+' 个资料：'+CAMP_MWB_DRAFT.docs.map(f=>f.name).join('、').slice(0,60);
-  }
+function _caRtEsc(v){return String(v==null?'':v).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));}
+function _mwbCaptureDraft(){
+  const c=document.getElementById('caRtCanvas');
+  if(c){CAMP_MWB_DRAFT.detailHtml=c.innerHTML;CAMP_MWB_DRAFT.dirty=true;}
+}
+function _mwbRestoreDraft(html){
+  const c=document.getElementById('caRtCanvas');
+  if(c){c.innerHTML=(CAMP_MWB_DRAFT.dirty?CAMP_MWB_DRAFT.detailHtml:html)||'';caRtCount();}
+}
+function _campDetailPath(kind){
+  const map={profile:'/camps',pitch:'/pitches',rental:'/rental-items',store:'/store-products'};
+  const base=map[kind]||'';
+  return base+(kind==='profile'?'':('?camp_id='+encodeURIComponent(CA_CAMP_ID||0)));
+}
+function _campSectionsToHtml(d){
+  if(!d||typeof d!=='object')return '';
+  if(d.detailHtml)return String(d.detailHtml);
+  let h=d.subtitle?`<h2>${_caRtEsc(d.subtitle)}</h2>`:'';
+  if(d.description)h+=`<p>${_caRtEsc(d.description)}</p>`;
+  (d.sections||[]).forEach(s=>{
+    if(s&&s.headline)h+=`<h3>${_caRtEsc(s.headline)}</h3>`;
+    if(s&&s.body)h+=`<p>${_caRtEsc(s.body)}</p>`;
+  });
+  (d.media||[]).slice(0,3).forEach(m=>{if(m&&m.url)h+=`<img src="${_caRtEsc(m.url)}" alt="营地实景">`;});
+  return h;
+}
+async function _campFetchDetailHtml(kind,id){
+  if(!id)return '';
+  try{
+    const list=await api(`/api/club/${CLUB}${_campDetailPath(kind)}`,{cache:'no-store'});
+    const arr=Array.isArray(list)?list:((list&&list.items)||[]);
+    const obj=arr.find(x=>x&&String(x.id)===String(id))||{};
+    return _campSectionsToHtml(obj.aiDetail||{});
+  }catch(e){return '';}
 }
 function _mwbQueueHtml(){
   if(!CAMP_MWB_QUEUE.length)return '';
@@ -790,9 +811,10 @@ window.caMwbRemoveQueued=function(qid){
 async function _campRenderMwb(kind,id){
   const box=document.getElementById('caMwb'); if(!box)return;
   _mwbCaptureDraft();
-  // #814 版式模板从后端拉取（含各模板历史使用样本数），失败时用内置三套兜底
-  try{const t=await api(`/api/club/${CLUB}/camp-ai/templates`,{cache:'no-store'});
-      if(t&&t.templates&&t.templates.length)CAMP_MWB_TPLS=t.templates;}catch(e){}
+  if(CAMP_MWB_AI_ACCESS===null){
+    try{const dash=await api(`/api/club/${CLUB}/dashboard`,{cache:'no-store'});CAMP_MWB_AI_ACCESS=dash&&dash.aiAccess!==false;}
+    catch(e){CAMP_MWB_AI_ACCESS=true;}
+  }
   box.setAttribute('data-kind',kind); box.setAttribute('data-id',id||0);
   const pending=!id;
   let res={max:5,ratios:['4:3','1:1','16:9'],items:[]};
@@ -800,6 +822,9 @@ async function _campRenderMwb(kind,id){
     try{ res=await api(`/api/club/${CLUB}/camp-media-list?target_kind=${encodeURIComponent(kind)}&target_id=${id}`,{cache:'no-store'})||res; }catch(e){}
   }
   const arr=res.items||[];
+  CAMP_MWB_LAST_MEDIA=arr;
+  const savedHtml=await _campFetchDetailHtml(kind,id);
+  const mediaOpts=arr.map(a=>`<option value="${esc(a.publicUrl||a.preview||'')}">${esc(String(a.url||'').split('/').pop()||('图片 '+a.id))}</option>`).join('');
   const items=arr.map((a,idx)=>`<div class="ca-mwb__img ${a.isCover?'on':''}">
       <img src="${esc(a.preview)}" alt="">
       <div class="ca-mwb__crop"><button type="button" class="ca-btn ghost xs" onclick="caMwbCrop(${a.id})">裁剪</button></div>
@@ -813,8 +838,6 @@ async function _campRenderMwb(kind,id){
      比例与版式模板改直接点选（#830），不再用原生下拉。 */
   const ratioChips=uxChoiceHtml({id:'caMwbRatio',name:'caMwbRatio',value:'4:3',
     options:[{value:'4:3',label:'4:3'},{value:'1:1',label:'1:1'},{value:'16:9',label:'16:9'}],row:true});
-  const tplOpts=uxChoiceHtml({id:'caMwbTpl',name:'caMwbTpl',value:CAMP_MWB_DRAFT.template||'classic',
-    options:(CAMP_MWB_TPLS||[]).map(t=>({value:t.id,label:t.name})),row:true});
   box.innerHTML=`${pending?`<div class="ca-mwb__pending">新建对象也能直接选照片、手动裁剪并填写详情说明：点底部「保存基础信息」后，照片会自动上传、可用 AI 一键生成图文详情，无需二次打开。</div>`:''}
     <div class="ca-mwb__bar">
       <label class="ca-mwb__drop${full?' is-full':''}" title="点击选择本地图片，可一次多选">
@@ -835,27 +858,49 @@ async function _campRenderMwb(kind,id){
       <span class="ca-mwb__tip">焦点会同步到 C 端头图 / 卡片 / 详情页，避免天空占满画面</span></div>
     <div class="ca-mwb__queue" id="caMwbQueue">${_mwbQueueHtml()}</div>
     <div class="ca-mwb__grid">${items||'<div class="ca-mwb__empty">还没有照片。上传后可逐张点「裁剪」调整取景，或用「一键自动适配」交给系统识别主体。</div>'}</div>
-    <div class="ca-mwb__ai">
-      <div class="ca-mwb__ail">写清照片说明、设施要点与退改规则；上传的 PDF / Word / PPT / 图片都会被解析，<b>照片会逐张识别画面内容</b>并可作为图文详情配图。选好版式模板后一键生成规格 / 设施 / 须知 / 图文段落。</div>
-      <textarea id="caMwbPrompt" rows="3" placeholder="例如：湖景木屋，两张床，可住 2 大 1 小；含独立卫浴、空调、充电桩；18:00 后安静；退订需提前 2 天。"></textarea>
-      <div class="ca-mwb__aibar">
-        <label class="ca-btn sm" style="position:relative;overflow:hidden;display:inline-flex;align-items:center">上传资料
-          <input type="file" id="caMwbDocs" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,image/*" style="position:absolute;inset:0;opacity:0;cursor:pointer">
-        </label>
-        <span id="caMwbDocsName" class="ca-mwb__tip"></span>
-        <span class="ca-mwb__ratiolabel">版式</span>${tplOpts}
-        <button type="button" class="ca-btn" id="caMwbGen" onclick="caMwbGenerate()">AI 生成图文详情</button><span id="caMwbGenTip" class="ca-mwb__tip"></span></div>
-      <div id="caMwbResult" class="ca-mwb__result"></div>
+    <div class="ca-rt">
+      <div class="ca-rt__head"><div>
+        <div class="ca-rt__title">图文详情</div>
+        <div class="ca-rt__sub">一个编辑框写完文字与图片，普通订阅也能完整编辑</div></div>
+        <button type="button" class="ca-btn sm" onclick="caRtSave()">保存图文详情</button></div>
+      <div class="ca-rt__notice${CAMP_MWB_AI_ACCESS?' is-ai':''}">${CAMP_MWB_AI_ACCESS
+        ? '当前是 AI 订阅：工具栏的「AI 生成图文详情」会把结果回填到同一个编辑框，生成后仍可继续修改。'
+        : '当前是普通订阅：可以手动排版完整图文详情，不消耗 Credits；需要一键生成时再升级到带 AI 的套餐。'}</div>
+      <div class="ca-rt__toolbar">
+        <div class="ca-rt__row">
+          <button type="button" class="ca-rt__btn" title="撤销" onclick="caRtCmd('undo')">↶</button>
+          <button type="button" class="ca-rt__btn" title="重做" onclick="caRtCmd('redo')">↷</button>
+          <select class="ca-rt__sel" title="段落" onchange="caRtBlock(this.value)"><option value="">段落</option><option value="h2">标题 1</option><option value="h3">标题 2</option><option value="h4">标题 3</option><option value="blockquote">引用</option></select>
+          <select class="ca-rt__sel" title="字号" onchange="caRtFont(this.value)"><option value="">字号</option><option value="2">14</option><option value="3">16</option><option value="4">18</option><option value="5">24</option><option value="6">32</option><option value="7">40</option></select>
+          <span class="ca-rt__sep"></span>
+          <button type="button" class="ca-rt__btn is-b" title="加粗" onclick="caRtCmd('bold')">B</button>
+          <button type="button" class="ca-rt__btn is-i" title="斜体" onclick="caRtCmd('italic')">I</button>
+          <button type="button" class="ca-rt__btn is-u" title="下划线" onclick="caRtCmd('underline')">U</button>
+          <button type="button" class="ca-rt__btn is-s" title="删除线" onclick="caRtCmd('strikeThrough')">S</button>
+          <label class="ca-rt__color" title="字体颜色">A<input type="color" value="#17694A" oninput="caRtColor(this.value)"></label>
+          ${CAMP_MWB_AI_ACCESS?'<button type="button" class="ca-rt__ai" id="caRtAiBtn" onclick="caRtAiGenerate()">AI 生成图文详情</button>':''}
+        </div>
+        <div class="ca-rt__row">
+          <button type="button" class="ca-rt__btn" title="左对齐" onclick="caRtCmd('justifyLeft')">左</button>
+          <button type="button" class="ca-rt__btn" title="居中" onclick="caRtCmd('justifyCenter')">中</button>
+          <button type="button" class="ca-rt__btn" title="右对齐" onclick="caRtCmd('justifyRight')">右</button>
+          <button type="button" class="ca-rt__btn" title="两端对齐" onclick="caRtCmd('justifyFull')">两端</button>
+          <span class="ca-rt__sep"></span>
+          <button type="button" class="ca-rt__btn" title="无序列表" onclick="caRtCmd('insertUnorderedList')">• 列表</button>
+          <button type="button" class="ca-rt__btn" title="有序列表" onclick="caRtCmd('insertOrderedList')">1. 列表</button>
+          <button type="button" class="ca-rt__btn" title="减少缩进" onclick="caRtCmd('outdent')">←</button>
+          <button type="button" class="ca-rt__btn" title="增加缩进" onclick="caRtCmd('indent')">→</button>
+          <span class="ca-rt__sep"></span>
+          <select class="ca-rt__sel" id="caRtMediaPick" title="插图选择">${mediaOpts||'<option value="">暂无已上传照片</option>'}</select>
+          <button type="button" class="ca-rt__btn" onclick="caRtInsertImage()">▣ 插入图片</button>
+          <button type="button" class="ca-rt__btn" onclick="caRtInsertVideo()">▷ 视频</button>
+          <select class="ca-rt__sel" title="自定义标题" onchange="caRtBlock(this.value)"><option value="">自定义标题</option><option value="h2">正文主标题</option><option value="h3">重点提示</option><option value="blockquote">引用说明</option></select>
+        </div>
+      </div>
+      <div class="ca-rt__canvas" id="caRtCanvas" contenteditable="true" role="textbox" aria-multiline="true" oninput="caRtCount()"></div>
+      <div class="ca-rt__foot"><span id="caRtStatus">已输入 0 字 · 0 张图片 · 0 个视频</span><span>支持粘贴文字；图片从已上传照片中选择，保存后顾客端可见</span></div>
     </div>`;
-  _mwbRestoreDraft();
-  const docs=document.getElementById('caMwbDocs');
-  if(docs)docs.addEventListener('change',()=>{
-    const n=docs.files?docs.files.length:0;
-    const names=[...(docs.files||[])].map(f=>f.name).join('、');
-    CAMP_MWB_DRAFT.docs=n?[...docs.files]:[];
-    const tip=document.getElementById('caMwbDocsName');
-    if(tip)tip.textContent=n?('已选 '+n+' 个资料：'+names.slice(0,60)):'';
-  });
+  _mwbRestoreDraft(savedHtml);
 }
 async function _mwbStage(kind,id,ratio,file,params,url){
   if(id){
@@ -949,43 +994,77 @@ window.caMwbCover=async function(assetId){
   try{ await api(`/api/club/${CLUB}/camp-media/${assetId}/cover`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({targetKind:kind,targetId:id})}); await _campRenderMwb(kind,id); toast('已设为封面'); }
   catch(e){showAlert({title:'操作失败',message:e.message||''});}
 };
-window.caMwbGenerate=async function(){
-  const box=document.getElementById('caMwb'); if(!box)return;
-  const kind=box.getAttribute('data-kind'), id=Number(box.getAttribute('data-id'));
-  if(!id){toast('请先保存基础信息再生成详情');return;}
-  const prompt=document.getElementById('caMwbPrompt')?document.getElementById('caMwbPrompt').value:'';
-  const tplSel=document.getElementById('caMwbTpl');
-  const tpl=tplSel?tplSel.value:'classic';
-  const gen=document.getElementById('caMwbGen'); if(gen)gen.disabled=true;
-  const tip=document.getElementById('caMwbGenTip'); if(tip)tip.textContent='生成中…';
+function caRtCmd(cmd,val){
+  const c=document.getElementById('caRtCanvas');if(!c)return;
+  c.focus();document.execCommand(cmd,false,val||null);caRtCount();
+}
+function caRtBlock(v){if(v)caRtCmd('formatBlock',v);}
+function caRtFont(v){if(v)caRtCmd('fontSize',v);}
+function caRtColor(v){caRtCmd('foreColor',v);}
+function caRtInsertImage(){
+  const pick=document.getElementById('caRtMediaPick'),u=pick&&pick.value;
+  if(!u){toast('请先上传照片，再从下拉框选择要插入的图片');return;}
+  caRtCmd('insertHTML','<figure class="ca-rt-fig" contenteditable="false"><img src="'+_caRtEsc(u)+'" alt="营地实景"><figcaption>营地实景</figcaption></figure><p><br></p>');
+}
+function caRtInsertVideo(){
+  /* 段落内插 div 会被浏览器降级成 span，必须插块级 p 才能保住视频占位样式。 */
+  caRtCmd('insertHTML','<p class="ca-rt-video" contenteditable="false">视频占位 · 16:9（仅接受站内白名单视频源）</p><p><br></p>');
+}
+function caRtCount(){
+  const c=document.getElementById('caRtCanvas'),s=document.getElementById('caRtStatus');if(!c||!s)return;
+  const text=(c.innerText||c.textContent||'').replace(/\s+/g,'');
+  const imgs=c.querySelectorAll('img').length,vids=c.querySelectorAll('.ca-rt-video').length;
+  s.textContent='已输入 '+text.length+' 字 · '+imgs+' 张图片 · '+vids+' 个视频';
+}
+function _caRtDetail(){
+  const c=document.getElementById('caRtCanvas');if(!c)return null;
+  const html=c.innerHTML.trim(),plain=(c.innerText||c.textContent||'').replace(/\s+/g,' ').trim();
+  const imgs=[...c.querySelectorAll('img')].map(i=>i.getAttribute('src')).filter(Boolean);
+  return {manualDetail:true,detailHtml:html,description:plain.slice(0,60),
+    sections:plain?[{headline:'',body:plain,layout:'text',mediaRefs:imgs.map((_,i)=>i)}]:[],
+    media:imgs.map(u=>({url:u,caption:'图文详情配图'}))};
+}
+window.caRtSave=async function(silent){
+  _mwbCaptureDraft();
+  const box=document.getElementById('caMwb');if(!box)return false;
+  const kind=box.getAttribute('data-kind'),id=Number(box.getAttribute('data-id'))||0;
+  if(!id){if(!silent)toast('请先保存基础信息，详情会自动写入');return false;}
+  const detail=_caRtDetail();
+  if(!detail||!detail.detailHtml){if(!silent)toast('请先填写图文详情');return false;}
   try{
-    const fd=new FormData(); fd.append('target_kind',kind); fd.append('target_id',id);
-    fd.append('prompt',prompt); fd.append('template',tpl);
-    // #814：资料文件随生成提交，服务端逐张识别画面并登记为 C 端可用配图
-    const docs=document.getElementById('caMwbDocs');
-    if(docs&&docs.files){ [...docs.files].forEach(df=>fd.append('files',df)); }
+    await api(`/api/club/${CLUB}/camp-ai/apply`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({targetKind:kind,targetId:id,detail})});
+    CAMP_MWB_DRAFT.dirty=false;
+    if(!silent)toast('图文详情已保存，顾客端同步更新');
+    return true;
+  }catch(e){if(!silent)showAlert({title:'保存失败',message:e.message||'请重试'});return false;}
+};
+window.caRtAiGenerate=async function(){
+  if(!CAMP_MWB_AI_ACCESS){toast('当前是普通订阅，升级到带 AI 的套餐后可使用');return;}
+  const box=document.getElementById('caMwb');if(!box)return;
+  const kind=box.getAttribute('data-kind'),id=Number(box.getAttribute('data-id'));
+  if(!id){toast('请先保存基础信息再生成详情');return;}
+  const c=document.getElementById('caRtCanvas');
+  const prompt=(c&&(c.innerText||c.textContent)||'').trim()||'写一段营地介绍：湖景、床型、容纳人数、设施、到达方式与退改规则。';
+  const btn=document.getElementById('caRtAiBtn');if(btn)btn.disabled=true;
+  try{
+    const fd=new FormData();fd.append('target_kind',kind);fd.append('target_id',id);
+    fd.append('prompt',prompt);fd.append('template','classic');
     const r=await fetch(`/api/club/${CLUB}/camp-ai/generate`,{method:'POST',body:fd});
     const j=await r.json().catch(()=>({}));
-    if(!r.ok){ toast(j.detail||'生成失败'); return; }
-    const job=j.jobId; let st=null;
+    if(!r.ok){toast(j.detail||'生成失败');return;}
+    const job=j.jobId;let st=null;
     for(let i=0;i<80;i++){
       await new Promise(r=>setTimeout(r,1500));
       const s=await api(`/api/club/${CLUB}/camp-ai/jobs/${job}`,{cache:'no-store'});
       if(s.status==='done'||s.status==='failed'){st=s;break;}
-      if(tip)tip.textContent='生成中…（'+(i+1)+'）';
     }
-    if(!st||st.status!=='done'){ toast('生成未完成，请稍后重试'); return; }
-    await api(`/api/club/${CLUB}/camp-ai/apply`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({targetKind:kind,targetId:id,jobId:job})});
-    const d=st.result||{}, media=d.media||[];
-    const refN=media.filter(m=>m&&m.source==='reference').length;
-    const res=document.getElementById('caMwbResult');
-    if(res)res.innerHTML=`<div class="ca-mwb__ok">已生成图文详情（规格 ${d.specs?d.specs.length:0} · 设施 ${d.facilities?d.facilities.length:0} · 须知 ${d.policies?d.policies.length:0} 条）· 版式「${esc(_mwbTplName(d.templateId))}」· ${d.aiMode==='model'?'视觉模型复核':'本地画面分析'}。</div>
-      <div class="ca-mwb__visual">${esc(d.visualSummary||'')} 其中 ${refN} 张资料图片已写入 C 端配图，可在「营地介绍 / 商品详情」查看。</div>
-      <div class="ca-mwb__preview"><b>${esc(d.subtitle||'')}</b><p>${esc(d.description||'')}</p>${(d.sections||[]).map(sec=>`<div class="ca-mwb__sec"><b>${esc(sec.headline||'')}</b><p>${esc(sec.body||'')}</p><div class="ca-mwb__secimgs">${(sec.mediaRefs||[]).map(i=>media[i]?`<img src="${esc(media[i].url)}" alt="" title="${esc(String(media[i].caption||'').slice(0,70))}">`:'').join('')}</div><span class="ca-mwb__layout">版式 ${esc(sec.layout||'text')}</span></div>`).join('')}</div>`;
-    if(tip)tip.textContent='完成 ✓';
-    toast('AI 图文详情已生成并写入');
+    if(!st||st.status!=='done'){toast('生成未完成，请稍后重试');return;}
+    if(c)c.innerHTML=_campSectionsToHtml(st.result||{});
+    caRtCount();_mwbCaptureDraft();
+    await window.caRtSave(true);
+    toast('AI 图文详情已回填，可继续修改');
   }catch(e){toast('生成失败：'+(e.message||''));}
-  finally{ if(gen)gen.disabled=false; if(tip&&tip.textContent!=='完成 ✓')tip.textContent=''; }
+  finally{if(btn)btn.disabled=false;}
 };
 /* 保存成功后刷新当前所在列表（营地档案 / 营位 / 租赁 / 小站 / 订单 / 权益）。 */
 function _campReloadList(){
@@ -1016,6 +1095,10 @@ async function _campSaveBasic({kind,idRef,ov,apiPath,build,after}){
       }
     }
     if(after) await after(idRef.v);
+    /* 富文本详情：新建态先写详情、点保存基础信息拿到 id 后自动落盘，无需二次打开弹窗。 */
+    if(CAMP_MWB_DRAFT.dirty||CAMP_MWB_DRAFT.detailHtml){
+      await window.caRtSave(true);
+    }
     /* #821：保存成功后自动关闭对话框并刷新列表。
        过去只弹一句 toast 就停住 —— 用户还得自己点「×」把弹窗关掉，
        关完才发现列表还是旧的（新建的营位根本没出现），整个流程断在半路。
@@ -1058,7 +1141,7 @@ window.editCamp=function(id){
     +'<input type="hidden" name="geoLat" id="f_geoLat" value="'+(c.geoLat==null?'':c.geoLat)+'">'
     +'<input type="hidden" name="geoLng" id="f_geoLng" value="'+(c.geoLng==null?'':c.geoLng)+'">'
     +'</div></div>';
-  _openForm(id?'编辑营地':'新建营地','营地头图与图文详情：可直接选照片、手动裁剪或一键自动适配；下方一个文本框写规则，保存后点「AI 生成图文详情」自动整理。',[
+  _openForm(id?'编辑营地':'新建营地','营地头图与图文详情：上方选照片、手动裁剪或一键自动适配；下方一个图文编辑框直接排版文字与图片，普通订阅也能改。',[
     {name:'name',label:'营地名称 *',value:c.name,placeholder:'例如：云顶星空营地'},
     {name:'contactPhone',label:'联系电话',value:c.contactPhone,placeholder:'138 0000 0000'},
     {name:'address',label:'地址',value:c.address,placeholder:'成都市××区××路（地图选点后可自动回填）',full:true},
@@ -1314,7 +1397,7 @@ window.editPitch=function(id){
     +'<div class="ca-unitctl__hint" id="caUnitHint"></div>'
     +'<textarea id="caUnitCodes" rows="2" placeholder="每行一个编号（留空自动生成 code-01..NN），如：A001 / A002 / …">'+esc((p.unit_codes||[]).join('\n'))+'</textarea>'
     +'</div></div>';
-  _openForm(id?'编辑营位':'新增营位','照片支持手动裁剪与自动适配最佳显示范围（最多 5 张）；下方一个文本框写规则，保存后点「AI 生成图文详情」自动整理规格 / 设施 / 须知 / 图文，无需手填。',[
+  _openForm(id?'编辑营位':'新增营位','照片支持手动裁剪与自动适配最佳显示范围（最多 5 张）；下方一个图文编辑框直接排版文字与图片，AI 订阅可一键生成后继续改。',[
     _campField(),{name:'code',label:'营位编码',value:p.code,placeholder:'如 A01'},
     {name:'name',label:'营位名称 *',value:p.name,placeholder:'如 湖景帐篷位 A01'},
     {name:'pitchType',label:'营位类型',type:'select',value:p.pitch_type||'tent',onchange:"pfTypeChange(this.value)",

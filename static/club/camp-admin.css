@@ -378,3 +378,37 @@
 .ca-drag-ghost{position:fixed;z-index:9999;pointer-events:none;background:#1f7a5a;color:#fff;
   font-size:11px;font-weight:700;line-height:1;padding:8px 12px;border-radius:999px;
   box-shadow:0 10px 24px rgba(18,62,42,.35);max-width:280px;white-space:nowrap}
+
+/* ══ 2026-12-08 图文详情富文本编辑框（一处编辑框，两排工具栏） ══ */
+.ca-mwb .ca-rt{margin-top:18px;border:1px solid #dfe8e1;border-radius:12px;background:#fff;overflow:hidden}
+.ca-mwb .ca-rt:focus-within{border-color:#2f6b48;box-shadow:0 0 0 3px rgba(47,107,72,.10)}
+.ca-mwb .ca-rt__head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid #e8eee9}
+.ca-mwb .ca-rt__title{font-size:14px;font-weight:750;color:#24382c}
+.ca-mwb .ca-rt__sub{font-size:11.5px;color:#8a9a90;margin-top:2px}
+.ca-mwb .ca-rt__notice{margin:0;padding:10px 14px;font-size:12px;line-height:1.6;color:#7a5b2e;background:#fff6e4;border-bottom:1px solid #f0e2c8}
+.ca-mwb .ca-rt__notice.is-ai{color:#2f6b48;background:#eaf5ee;border-bottom-color:#cde4d5}
+.ca-mwb .ca-rt__toolbar{background:#f7f9f8;border-bottom:1px solid #e8eee9;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.ca-mwb .ca-rt__row{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.ca-mwb .ca-rt__btn{min-width:32px;height:32px;padding:0 7px;border:1px solid transparent;border-radius:7px;background:transparent;color:#41505a;font:600 12px/30px var(--font,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif);cursor:pointer}
+.ca-mwb .ca-rt__btn:hover{background:#eaf0ec;border-color:#d8e3dc}
+.ca-mwb .ca-rt__btn.is-b{font-weight:800}.ca-mwb .ca-rt__btn.is-i{font-style:italic}
+.ca-mwb .ca-rt__btn.is-u{text-decoration:underline}.ca-mwb .ca-rt__btn.is-s{text-decoration:line-through}
+.ca-mwb .ca-rt__sel{height:32px;max-width:112px;border:1px solid #dfe8e1;border-radius:7px;background:#fff;color:#41505a;font:600 12px/30px var(--font,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif);padding:0 7px;cursor:pointer}
+.ca-mwb .ca-rt__sep{width:1px;height:20px;background:#d8e3dc;margin:0 3px;flex:none}
+.ca-mwb .ca-rt__color{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:32px;padding-right:13px;border:1px solid transparent;border-radius:7px;color:#41505a;font:700 13px/30px var(--font,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif);cursor:pointer}
+.ca-mwb .ca-rt__color:after{content:"▾";position:absolute;right:2px;top:7px;font-size:9px}
+.ca-mwb .ca-rt__color:hover{background:#eaf0ec;border-color:#d8e3dc}
+.ca-mwb .ca-rt__color input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.ca-mwb .ca-rt__ai{margin-left:auto;height:32px;padding:0 12px;border:1px solid #2f6b48;border-radius:7px;background:#2f6b48;color:#fff;font:650 12px/30px var(--font,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif);cursor:pointer}
+.ca-mwb .ca-rt__ai:disabled{opacity:.55;cursor:wait}
+.ca-mwb .ca-rt__canvas{min-height:320px;max-height:480px;overflow:auto;padding:16px 18px;outline:none;font-size:13px;line-height:1.8;color:#24382c;background:#fff;word-break:break-word}
+.ca-mwb .ca-rt__canvas h2,.ca-mwb .ca-rt__canvas h3,.ca-mwb .ca-rt__canvas h4{margin:12px 0 8px;line-height:1.4;color:#24382c}
+.ca-mwb .ca-rt__canvas h2{font-size:20px}.ca-mwb .ca-rt__canvas h3{font-size:16px}.ca-mwb .ca-rt__canvas h4{font-size:14px}
+.ca-mwb .ca-rt__canvas p{margin:0 0 12px}
+.ca-mwb .ca-rt__canvas ul,.ca-mwb .ca-rt__canvas ol{margin:0 0 12px;padding-left:22px}
+.ca-mwb .ca-rt__canvas blockquote{margin:10px 0;padding:8px 12px;border-left:3px solid #2f6b48;background:#f0f7f2}
+.ca-mwb .ca-rt__canvas img{display:block;width:100%;height:auto;border-radius:8px;margin:8px 0;background:#eef2ef}
+.ca-mwb .ca-rt__canvas figcaption{font-size:11px;color:#8a9a90;text-align:center}
+.ca-mwb .ca-rt__canvas .ca-rt-video{display:flex;align-items:center;justify-content:center;aspect-ratio:16/9;border-radius:8px;background:#1d2b24;color:#fff;font-size:12px;margin:8px 0}
+.ca-mwb .ca-rt__foot{display:flex;justify-content:space-between;gap:12px;padding:8px 14px;background:#fbfcfb;border-top:1px solid #e8eee9;color:#8a9a90;font-size:11.5px}
+@media(max-width:760px){.ca-mwb .ca-rt__ai{margin-left:0}.ca-mwb .ca-rt__head,.ca-mwb .ca-rt__foot{flex-direction:column;align-items:flex-start}.ca-mwb .ca-rt__canvas{min-height:260px}}

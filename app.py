@@ -5,6 +5,8 @@ from sqlite3 import IntegrityError
 from datetime import datetime, timedelta, date
 from pathlib import Path
 from urllib.parse import unquote, quote, urlsplit
+from html.parser import HTMLParser
+from html import escape as html_escape, unescape as html_unescape
 import urllib.request, urllib.error
 from PIL import Image
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Body, Query, Header, Request, BackgroundTasks, Response
@@ -16259,7 +16261,7 @@ def _camp_profile_out(r):
     short=str(ai.get('subtitle') or '').strip().replace('\n',' ')[:40]
     return {'id':r['id'],'clubId':r['club_id'],'name':r['name'],'introText':r.get('intro_text'),
             'subtitle':str(ai.get('subtitle') or '')[:60],'slogan':short,
-            'aiDetail':ai or None,'detailAvailable':bool(ai.get('sections')),
+            'aiDetail':ai or None,'detailAvailable':bool(ai.get('sections') or ai.get('detailHtml')),
             'gallery':raw_gal,'coverUrl':cover,'focalPoints':foc,
             'coverFocal':_camp_cover_focal(cover,gal,foc),
             'facilities':_camp_arr(r.get('facilities_json')),'rules':_camp_arr(r.get('rules_json')),
@@ -18442,6 +18444,123 @@ def camp_ai_job_status(club_id: int, job_id: str):
                 'error': j['error'] or ''}
 
 
+_CAMP_RICH_ALLOWED = {'p','br','hr','h2','h3','h4','h5','h6','strong','b','em','i','u','s','strike',
+                      'ul','ol','li','blockquote','figure','figcaption','img','div','span','font'}
+_CAMP_RICH_DROP = {'script','style','iframe','object','embed','link','meta','form','input','button',
+                   'select','textarea','svg','video','audio','source','frame','base'}
+
+
+def _camp_rich_style(raw):
+    out = []
+    for part in str(raw or '').split(';'):
+        k, _, v = part.partition(':')
+        k, v = k.strip().lower(), v.strip()
+        if k == 'color' and re.fullmatch(r'#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}', v):
+            out.append('color:' + v)
+        elif k == 'font-size' and re.fullmatch(r'\d{1,3}px', v):
+            out.append('font-size:' + v)
+        elif k == 'text-align' and v in ('left', 'center', 'right', 'justify'):
+            out.append('text-align:' + v)
+    return ';'.join(out)
+
+
+class _CampRichHtmlSanitizer(HTMLParser):
+    """富文本详情白名单过滤器：只保留排版标签与站内营地图片，事件/脚本/外链一律丢弃。"""
+
+    def __init__(self, club_id):
+        super().__init__(convert_charrefs=False)
+        self.club_id = int(club_id or 0)
+        self.out = []
+        self.stack = []
+        self.skip = 0
+
+    def _attrs(self, tag, attrs):
+        keep = {}
+        img_prefix = '/api/public/clubs/%d/camp-media-file/' % self.club_id
+        static_prefix = '/static/uploads/%d/camp/' % self.club_id
+        for k, v in attrs:
+            k = (k or '').lower()
+            v = str(v or '')
+            if tag == 'img' and k == 'src':
+                if v.startswith(img_prefix) or v.startswith(static_prefix):
+                    keep['src'] = v
+            elif tag == 'img' and k == 'alt':
+                keep['alt'] = v[:120]
+            elif k == 'class' and re.fullmatch(r'[a-zA-Z0-9 _-]{1,40}', v):
+                allow = [x for x in v.split() if x in ('ca-rt-video', 'ca-rt-note', 'cp-rich-img')]
+                if allow:
+                    keep['class'] = ' '.join(allow)
+            elif k == 'style':
+                s = _camp_rich_style(v)
+                if s:
+                    keep['style'] = s
+            elif tag == 'font' and k == 'color' and re.fullmatch(r'#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}', v):
+                keep['color'] = v
+            elif tag == 'font' and k == 'size' and v.isdigit():
+                keep['size'] = v[:1]
+        return ''.join(' %s="%s"' % (k, html_escape(v, quote=True)) for k, v in keep.items())
+
+    def _close_until(self, tag):
+        if tag not in self.stack:
+            return
+        idx = len(self.stack) - 1 - self.stack[::-1].index(tag)
+        for t in reversed(self.stack[idx + 1:]):
+            self.out.append('</%s>' % t)
+        del self.stack[idx:]
+        self.out.append('</%s>' % tag)
+
+    def handle_starttag(self, tag, attrs):
+        tag = (tag or '').lower()
+        if tag in _CAMP_RICH_DROP:
+            self.skip += 1
+            return
+        if self.skip or tag not in _CAMP_RICH_ALLOWED:
+            return
+        a = self._attrs(tag, attrs)
+        if tag == 'img' and 'src' not in a:
+            return
+        self.out.append('<%s%s>' % (tag, a))
+        if tag not in ('br', 'hr', 'img'):
+            self.stack.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        tag = (tag or '').lower()
+        if self.skip or tag not in _CAMP_RICH_ALLOWED:
+            return
+        self.out.append('<%s%s>' % (tag, self._attrs(tag, attrs)))
+
+    def handle_endtag(self, tag):
+        tag = (tag or '').lower()
+        if tag in _CAMP_RICH_DROP:
+            self.skip = max(0, self.skip - 1)
+            return
+        if self.skip or tag not in _CAMP_RICH_ALLOWED:
+            return
+        self._close_until(tag)
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.out.append(html_escape(data or '', quote=False))
+
+    def handle_entityref(self, name):
+        if not self.skip:
+            self.out.append(html_escape(html_unescape('&%s;' % name), quote=False))
+
+    def handle_charref(self, name):
+        if not self.skip:
+            self.out.append(html_escape(html_unescape('&#%s;' % name), quote=False))
+
+
+def _sanitize_camp_detail_html(raw, club_id):
+    p = _CampRichHtmlSanitizer(club_id)
+    try:
+        p.feed(str(raw or ''))
+        p.close()
+    except Exception:
+        return ''
+    return ''.join(p.out).strip()
+
+
 @app.post('/api/club/{club_id}/camp-ai/apply')
 def camp_ai_apply(club_id: int, payload: dict = Body(...)):
     """把生成结果写回对象：一个 AI 结果同时填齐规格 / 设施 / 须知 / 简介 / 图文详情。"""
@@ -18458,6 +18577,23 @@ def camp_ai_apply(club_id: int, payload: dict = Body(...)):
         if not j or j['status'] != 'done':
             raise HTTPException(409, '生成结果尚未就绪')
         detail = jload(j['result_json'], {}) or {}
+    # 富文本手动保存：后端做权威白名单过滤，杜绝脚本 / 事件属性 / 外链媒体进入 ai_detail_json。
+    manual = bool(isinstance(detail, dict) and detail.get('manualDetail'))
+    if isinstance(detail, dict) and manual:
+        detail = dict(detail)
+        detail.pop('manualDetail', None)
+    if isinstance(detail, dict) and 'detailHtml' in detail:
+        detail = dict(detail)
+        detail['detailHtml'] = _sanitize_camp_detail_html(detail.get('detailHtml'), club_id)
+        if not detail['detailHtml']:
+            detail.pop('detailHtml', None)
+        else:
+            plain = re.sub(r'<[^>]+>', ' ', detail['detailHtml'])
+            plain = html_unescape(plain).replace('\xa0', ' ').strip()
+            if not str(detail.get('description') or '').strip():
+                detail['description'] = plain[:60]
+            if not detail.get('sections'):
+                detail['sections'] = [{'headline': '', 'body': plain, 'layout': 'text', 'mediaRefs': []}]
     specs = [{'label': str(s.get('label') or ''), 'value': str(s.get('value') or '')}
              for s in (detail.get('specs') or []) if isinstance(s, dict)]
     facilities = [str(x) for x in (detail.get('facilities') or [])]
@@ -18468,13 +18604,21 @@ def camp_ai_apply(club_id: int, payload: dict = Body(...)):
         if not row(c.execute(f'SELECT 1 FROM {tbl} WHERE id=? AND club_id=?', (tid, club_id))):
             raise HTTPException(404, '对象不存在')
         if kind == 'profile':
-            # #814：intro_text 是头图上的一句话 slogan，绝不能再写整段规则/说明。
-            # 完整介绍留在 ai_detail_json，由 C 端独立「营地详细介绍」页消费。
-            short = str(detail.get('subtitle') or detail.get('description') or '').strip()
-            short = short.replace('\n', ' ')[:40]
-            c.execute("""UPDATE camp_profiles SET intro_text=?,facilities_json=?,rules_json=?,
-                         ai_detail_json=? WHERE id=? AND club_id=?""",
-                      (short, jdump(facilities), jdump(policies), jdump(detail), tid, club_id))
+            if manual:
+                # 手动详情只写 ai_detail_json；基础信息里的设施/须知/头图口号不得被清空。
+                c.execute("""UPDATE camp_profiles SET ai_detail_json=? WHERE id=? AND club_id=?""",
+                          (jdump(detail), tid, club_id))
+            else:
+                # #814：intro_text 是头图上的一句话 slogan，绝不能再写整段规则/说明。
+                # 完整介绍留在 ai_detail_json，由 C 端独立「营地详细介绍」页消费。
+                short = str(detail.get('subtitle') or detail.get('description') or '').strip()
+                short = short.replace('\n', ' ')[:40]
+                c.execute("""UPDATE camp_profiles SET intro_text=?,facilities_json=?,rules_json=?,
+                             ai_detail_json=? WHERE id=? AND club_id=?""",
+                          (short, jdump(facilities), jdump(policies), jdump(detail), tid, club_id))
+        elif manual:
+            c.execute(f"""UPDATE {tbl} SET ai_detail_json=? WHERE id=? AND club_id=?""",
+                      (jdump(detail), tid, club_id))
         else:
             c.execute(f"""UPDATE {tbl} SET subtitle=?,description=?,detail_text=?,specs_json=?,
                           facilities_json=?,policies_json=?,ai_detail_json=? WHERE id=? AND club_id=?""",

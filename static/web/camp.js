@@ -775,6 +775,32 @@ window.campOpenIntro=async function(){
   CAMP_INTRO=c;
   _paintIntro();
 };
+/* 手动富文本详情：服务端已过滤一次，这里再做 DOM 白名单，双闸门才敢 innerHTML。 */
+function _campRichHtml(raw){
+  if(!raw)return '';
+  const t=document.createElement('template');t.innerHTML=String(raw);
+  const allow=new Set(['p','br','hr','h2','h3','h4','h5','h6','strong','b','em','i','u','s','strike','ul','ol','li','blockquote','figure','figcaption','img','div','span','font']);
+  const drop=new Set(['script','style','iframe','object','embed','link','meta','form','input','button','select','textarea','svg','video','audio','source','frame','base']);
+  [...t.content.querySelectorAll('*')].forEach(n=>{
+    const tag=n.tagName.toLowerCase();
+    if(drop.has(tag)){n.remove();return;}
+    if(!allow.has(tag)){n.replaceWith(document.createTextNode(n.textContent||''));return;}
+    [...n.attributes].forEach(a=>{
+      const k=a.name.toLowerCase(),v=a.value;
+      if(k==='src'&&tag==='img'){
+        if(!/^\/api\/public\/clubs\/\d+\/camp-media-file\/|^\/static\/uploads\/\d+\/camp\//.test(v))n.removeAttribute(a.name);
+      }else if(k==='class'){
+        const ok=[...(n.classList||[])].filter(x=>['ca-rt-video','ca-rt-note','cp-rich-img'].includes(x));
+        if(ok.length)n.setAttribute('class',ok.join(' '));else n.removeAttribute(a.name);
+      }else if(k==='style'){
+        const safe=String(v).split(';').filter(x=>/^(color|font-size|text-align):/i.test(x.trim())).join(';');
+        if(safe)n.setAttribute('style',safe);else n.removeAttribute(a.name);
+      }else if(!['alt','color','size'].includes(k))n.removeAttribute(a.name);
+    });
+    if(tag==='img'&&!n.hasAttribute('src'))n.remove();
+  });
+  return t.innerHTML;
+}
 function _introRules(c,ai){
   const arr=(c.rules&&c.rules.length)?c.rules:(ai.policies||[]);
   return (arr||[]).map(r=>{
@@ -793,7 +819,10 @@ function _paintIntro(){
   const hl=(ai.highlights||[]).map(h=>'<span class="cp-chip">'+esc(String(h))+'</span>').join('');
   const fac=(c.facilities||[]).map(f=>'<span class="cp-chip">'+esc(String(f))+'</span>').join('');
   const rules=_introRules(c,ai);
-  const hasAi=!!(ai.sections&&ai.sections.length);
+  const richHtml=_campRichHtml(ai.detailHtml);
+  const hasRich=!!richHtml;
+  const hasRichImg=richHtml.indexOf('<img')>=0;
+  const hasAi=hasRich||!!(ai.sections&&ai.sections.length);
   const html='<div class="cp-intro" id="cpIntro">'
     /* #867：除顶部返回栏外，再给一个压在头图上的悬浮返回点。手机上头图占满首屏，
        用户不必先滚回顶部找返回；两个入口都走 campCloseIntro()。 */
@@ -806,12 +835,12 @@ function _paintIntro(){
         + '<div class="cp-intro__herocap"><h1>'+esc(c.name||'营地')+'</h1><p>'+esc(_shortSlogan(c))+'</p></div></div>':'')
       + '<div class="cp-intro__body">'
         + (hl?'<div class="cp-intro__chips">'+hl+'</div>':'')
-        + (ai.description?'<p class="cp-intro__lead">'+esc(String(ai.description))+'</p>':'')
-        + (figs?'<div class="cp-intro__block"><h3>营地实景 · '+pool.length+' 张</h3><div class="cp-intro__gallery">'+figs+'</div></div>':'')
-        + _paintAiSections(c)
+        + (ai.description&&!hasRich?'<p class="cp-intro__lead">'+esc(String(ai.description))+'</p>':'')
+        + (!hasRichImg&&figs?'<div class="cp-intro__block"><h3>营地实景 · '+pool.length+' 张</h3><div class="cp-intro__gallery">'+figs+'</div></div>':'')
+        + (hasRich?'<div class="cp-intro__block"><h3>图文详情</h3><div class="cp-intro__rich">'+richHtml+'</div></div>':_paintAiSections(c))
         + (fac?'<div class="cp-intro__block"><h3>设施与服务</h3><div class="cp-dt__chips">'+fac+'</div></div>':'')
         + (rules?'<div class="cp-intro__block"><h3>营地须知</h3>'+rules+'</div>':'')
-        + (!hasAi?'<div class="cp-intro__block"><p class="cp-intro__empty">营地方还没有生成详细介绍。上传照片与资料后，可在后台用「AI 生成图文详情」一键补齐。</p></div>':'')
+        + (!hasAi?'<div class="cp-intro__block"><p class="cp-intro__empty">营地方还没有填写详细介绍。可在后台「图文详情」编辑框里手动排版，或升级到智能版后用 AI 一键生成。</p></div>':'')
         + (c.address?'<div class="cp-intro__block"><h3>到店信息</h3><p class="cp-intro__addr">'+esc(c.address)+'</p></div>':'')
       + '</div>'
     + '</div>'
