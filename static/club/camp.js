@@ -1614,7 +1614,7 @@ function caOrderRows(){
     const st=o.status||'',items=(o.items||[]).map(x=>`${esc(x.title||'')} ×${x.qty}`).join('、');
     const cats=_orderCats(o).map(c=>`<span class="ca-tag soft">${c}</span>`).join('')||'<span class="sub">—</span>';
     const moneyLine=`商品 ¥${_money(o.goodsAmount)}${Number(o.memberDiscount)?' − 会员 ¥'+_money(o.memberDiscount):''}${Number(o.clubPointDiscount)?' − 积分 ¥'+_money(o.clubPointDiscount):''}${Number(o.voucherDiscount)?' − 券 ¥'+_money(o.voucherDiscount):''}${Number(o.depositAmount)?' + 押金 ¥'+_money(o.depositAmount):''} · 送 ${Number(o.pointsEarned||0)} 积分`;
-    return `<tr>
+    return `<tr title="双击行查看订单详情" ondblclick="if(event.target.closest('button'))return;caOpenOrderDetail(${o.id})">
       <td><b>${esc(o.orderNo||'')}</b></td>
       <td><span class="ca-tag ${st==='paid'?'':st==='pending_payment'?'amber':(st==='checked_in'||st==='completed')?'green':'grey'}">${esc(CA_ORDER_ST[st]||st)}</span></td>
       <td>${cats}</td>
@@ -1622,7 +1622,7 @@ function caOrderRows(){
       <td>${esc(o.guestName||'—')}${o.guestPhone?`<div class="sub">${esc(o.guestPhone)}</div>`:''}</td>
       <td style="white-space:normal;min-width:170px">${items||'—'}</td>
       <td><b style="color:#1d7a4f">¥${_money(o.total)}</b><div class="sub" style="white-space:normal;max-width:260px">${moneyLine}</div></td>
-      <td>${_orderActions(o)}</td>
+      <td style="white-space:nowrap"><div style="display:flex;align-items:center;flex-wrap:wrap;gap:9px">${_orderActions(o)}</div></td>
     </tr>`;
   }).join('');
   if(!rows)return '<div class="ca-empty"><b>没有匹配的营地订单</b>调整筛选条件，或 C 端下单后会显示在这里。</div>';
