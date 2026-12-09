@@ -18047,6 +18047,48 @@ async def upload_camp_media(club_id: int, target_kind: str = Form(...), target_i
             'focalX': fx, 'focalY': fy, 'autoFit': bool(auto_fit), 'crop': box or []}
 
 
+@app.post('/api/club/{club_id}/camp-rt-media')
+async def upload_camp_rt_media(club_id: int, file: UploadFile = File(...)):
+    """图文详情富文本直传新图：不占相册 5 张上限，不入 gallery；
+    登记 target_kind='rt' 让 camp-media-file 代理放行（不登记则公开端点 404）。"""
+    from PIL import Image, ImageOps
+    club_or_404(club_id)
+    real = Path(file.filename or '').suffix.lower()
+    if real not in _PUBLIC_IMAGE_EXT:
+        raise HTTPException(400, '仅支持图片文件：png/jpg/jpeg/webp/gif')
+    data = await file.read()
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(413, '图片过大（上限 10MB）')
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            im.load()
+            im = ImageOps.exif_transpose(im).convert('RGB')
+            if im.width > 1600:
+                im = im.resize((1600, max(1, round(im.height * 1600 / im.width))))
+            buf = io.BytesIO()
+            im.save(buf, 'JPEG', quality=86, optimize=True)
+            out = buf.getvalue()
+            w, h = im.size
+    except Exception:
+        raise HTTPException(400, '图片文件损坏或格式不受支持')
+    dest = UPLOAD / str(club_id) / 'camp'
+    dest.mkdir(parents=True, exist_ok=True)
+    name = 'rt_' + uuid.uuid4().hex + '.jpg'
+    (dest / name).write_bytes(out)
+    url = f'/static/uploads/{club_id}/camp/{name}'
+    preview = f'/api/club/{club_id}/camp-media-file/uploads/{club_id}/camp/{name}'
+    with conn() as c:
+        # uq_camp_media_slot 唯一约束 (club,target_kind,target_id,sort_no)：rt 流水号独立递增
+        nxt = int(c.execute('''SELECT COALESCE(MAX(sort_no),0)+1 FROM camp_media_assets
+                               WHERE club_id=? AND target_kind='rt' ''', (club_id,)).fetchone()[0])
+        c.execute('''INSERT INTO camp_media_assets(club_id,target_kind,target_id,url,preview,ratio,
+                       width,height,bytes,sort_no,is_cover,src_url,crop_json,focal_x,focal_y,auto_fit,rev)
+                     VALUES(?, 'rt', 0, ?,?,?,?,?,?,?,0,?,NULL,0.5,0.5,0,1)''',
+                  (club_id, url, preview, 'rt', w, h, len(out), nxt, url))
+    return {'ok': True, 'url': url, 'preview': preview,
+            'publicUrl': _camp_media_public(club_id, url), 'width': w, 'height': h, 'bytes': len(out)}
+
+
 @app.get('/api/club/{club_id}/camp-media-list')
 def club_camp_media_list(club_id: int, target_kind: str, target_id: int = 0):
     club_or_404(club_id)

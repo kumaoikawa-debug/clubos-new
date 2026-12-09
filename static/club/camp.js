@@ -891,14 +891,15 @@ async function _campRenderMwb(kind,id){
           <button type="button" class="ca-rt__btn" title="减少缩进" onclick="caRtCmd('outdent')">←</button>
           <button type="button" class="ca-rt__btn" title="增加缩进" onclick="caRtCmd('indent')">→</button>
           <span class="ca-rt__sep"></span>
-          <select class="ca-rt__sel" id="caRtMediaPick" title="插图选择">${mediaOpts||'<option value="">暂无已上传照片</option>'}</select>
-          <button type="button" class="ca-rt__btn" onclick="caRtInsertImage()">▣ 插入图片</button>
+          <select class="ca-rt__sel" id="caRtMediaPick" title="从已上传照片中选择，选中即插入"${mediaOpts?'':' disabled'} onchange="caRtInsertPicked()">${mediaOpts||'<option value="">暂无已上传照片</option>'}</select>
+          <input type="file" id="caRtFile" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none" onchange="caRtUploadImage(this)">
+          <button type="button" class="ca-rt__btn" title="上传本地新图片插入详情" onclick="caRtInsertImage()">▣ 上传图片</button>
           <button type="button" class="ca-rt__btn" onclick="caRtInsertVideo()">▷ 视频</button>
           <select class="ca-rt__sel" title="自定义标题" onchange="caRtBlock(this.value)"><option value="">自定义标题</option><option value="h2">正文主标题</option><option value="h3">重点提示</option><option value="blockquote">引用说明</option></select>
         </div>
       </div>
       <div class="ca-rt__canvas" id="caRtCanvas" contenteditable="true" role="textbox" aria-multiline="true" oninput="caRtCount()"></div>
-      <div class="ca-rt__foot"><span id="caRtStatus">已输入 0 字 · 0 张图片 · 0 个视频</span><span>支持粘贴文字；图片从已上传照片中选择，保存后顾客端可见</span></div>
+      <div class="ca-rt__foot"><span id="caRtStatus">已输入 0 字 · 0 张图片 · 0 个视频</span><span>支持粘贴文字；图片可上传本地新图，或从已上传照片下拉选择，保存后顾客端可见</span></div>
     </div>`;
   _mwbRestoreDraft(savedHtml);
 }
@@ -1001,10 +1002,53 @@ function caRtCmd(cmd,val){
 function caRtBlock(v){if(v)caRtCmd('formatBlock',v);}
 function caRtFont(v){if(v)caRtCmd('fontSize',v);}
 function caRtColor(v){caRtCmd('foreColor',v);}
-function caRtInsertImage(){
+let CAMP_RT_LAST_RANGE=null;
+function _caRtRememberRange(){
+  const c=document.getElementById('caRtCanvas'),sel=window.getSelection();
+  if(c&&sel&&sel.rangeCount&&c.contains(sel.anchorNode))CAMP_RT_LAST_RANGE=sel.getRangeAt(0);
+}
+function caRtInsertFigure(u){
+  const c=document.getElementById('caRtCanvas');if(!c)return;
+  if(!u){toast('请先选择图片');return;}
+  c.focus();
+  const sel=window.getSelection();
+  if(CAMP_RT_LAST_RANGE&&c.contains(CAMP_RT_LAST_RANGE.commonAncestorContainer)){
+    sel.removeAllRanges();sel.addRange(CAMP_RT_LAST_RANGE);
+  }else{
+    const r=document.createRange();r.selectNodeContents(c);r.collapse(false);
+    sel.removeAllRanges();sel.addRange(r);
+  }
+  document.execCommand('insertHTML',false,'<figure class="ca-rt-fig" contenteditable="false"><img src="'+_caRtEsc(u)+'" alt="营地实景"><figcaption>营地实景</figcaption></figure><p><br></p>');
+  caRtCount();_mwbCaptureDraft();
+}
+function caRtInsertPicked(){
   const pick=document.getElementById('caRtMediaPick'),u=pick&&pick.value;
-  if(!u){toast('请先上传照片，再从下拉框选择要插入的图片');return;}
-  caRtCmd('insertHTML','<figure class="ca-rt-fig" contenteditable="false"><img src="'+_caRtEsc(u)+'" alt="营地实景"><figcaption>营地实景</figcaption></figure><p><br></p>');
+  if(!u)return;
+  caRtInsertFigure(u);
+  if(pick)pick.selectedIndex=0;
+}
+function caRtInsertImage(){
+  /* 先记住光标位置再开文件选择器：对话框关闭后编辑框会失焦，insertHTML 需要还原选区。 */
+  _caRtRememberRange();
+  const f=document.getElementById('caRtFile');
+  if(!f){toast('请刷新页面后重试');return;}
+  f.click();
+}
+async function caRtUploadImage(input){
+  const file=input&&input.files&&input.files[0];
+  if(input)input.value='';
+  if(!file)return;
+  if(file.size>10*1024*1024){toast('图片过大（上限 10MB）');return;}
+  _caRtRememberRange();
+  toast('正在上传图片…');
+  try{
+    const fd=new FormData();fd.append('file',file);
+    const r=await fetch(`/api/club/${CLUB}/camp-rt-media`,{method:'POST',body:fd});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.detail||'上传失败');
+    caRtInsertFigure(j.publicUrl||j.preview||j.url);
+    toast('图片已插入');
+  }catch(e){showAlert({title:'上传失败',message:e.message||'请重试'});}
 }
 function caRtInsertVideo(){
   /* 段落内插 div 会被浏览器降级成 span，必须插块级 p 才能保住视频占位样式。 */
