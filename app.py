@@ -17040,6 +17040,16 @@ def cancel_camp_checkout(checkout_id:str):
 
 def _camp_safe_url(u):
     s=str(u or '').strip()
+    # 2026-12-09「详情图不显示」兼容层：与 C 端 _safeUrl 同一套改写——
+    # 绝对域名剥成相对、后台预览 /api/club/* 转公开代理、生产网关挡的 /static/uploads/* 转公开代理。
+    m=re.match(r'^https?://[^/]+(/api/club/\d+/camp-media-file/.+)$',s,re.I)
+    if m: s=m.group(1)
+    m=re.match(r'^https?://[^/]+(/static/uploads/\d+/camp/.+)$',s,re.I)
+    if m: s=m.group(1)
+    m=re.match(r'^/api/club/(\d+)/camp-media-file/(.+)$',s)
+    if m: s='/api/public/clubs/%s/camp-media-file/%s'%(m.group(1),m.group(2))
+    m=re.match(r'^/static/uploads/(\d+)/camp/(.+)$',s)
+    if m: s='/api/public/clubs/%s/camp-media-file/uploads/%s/camp/%s'%(m.group(1),m.group(1),m.group(2))
     # 只放行 https 与本站静态/上传路径，避免后台误填 javascript: 之类注入 C 端。
     if s.startswith('https://') or s.startswith('/static/') or s.startswith('/uploads/') or s.startswith('data:image/'):
         return s
@@ -18524,8 +18534,21 @@ class _CampRichHtmlSanitizer(HTMLParser):
             k = (k or '').lower()
             v = str(v or '')
             if tag == 'img' and k == 'src':
-                if v.startswith(img_prefix) or v.startswith(static_prefix):
-                    keep['src'] = v
+                # 2026-12-09 兼容层：编辑器/旧数据里的四种图片 URL 形状统一归一到公开代理，
+                # 存库即生产可用形状（生产网关挡 /static/uploads/*，后台预览 /api/club/* 需登录态）。
+                sv = str(v or '').strip()
+                mm = re.match(r'^https?://[^/]+(/api/club/\d+/camp-media-file/.+)$', sv, re.I)
+                if mm: sv = mm.group(1)
+                mm = re.match(r'^https?://[^/]+(/static/uploads/\d+/camp/.+)$', sv, re.I)
+                if mm: sv = mm.group(1)
+                mm = re.match(r'^/api/club/(\d+)/camp-media-file/(.+)$', sv)
+                if mm and int(mm.group(1)) == self.club_id:
+                    sv = '/api/public/clubs/%s/camp-media-file/%s' % (self.club_id, mm.group(2))
+                mm = re.match(r'^/static/uploads/(\d+)/camp/(.+)$', sv)
+                if mm and int(mm.group(1)) == self.club_id:
+                    sv = '/api/public/clubs/%s/camp-media-file/uploads/%s/camp/%s' % (self.club_id, self.club_id, mm.group(2))
+                if sv.startswith(img_prefix) or sv.startswith(static_prefix):
+                    keep['src'] = sv
             elif tag == 'img' and k == 'alt':
                 keep['alt'] = v[:120]
             elif k == 'class' and re.fullmatch(r'[a-zA-Z0-9 _-]{1,40}', v):

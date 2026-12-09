@@ -452,12 +452,10 @@
 
 /* ── 双商城二级页（独立列表页） ─────────────────────────────────────────── */
 body.cp-lock{overflow:hidden}
-/* #bugfix-20261209 营地介绍详情全屏浮层打开时，全局顶栏的消息铃铛/返回按钮一律
-   收起——它们与浮层自带的返回栏同处左上角，重叠成「两个按钮」。浮层是独立全屏层，
-   顶栏此时无任何作用，显式隐藏可杜绝任何视图类状态下透出。 */
-body.cp-lock .web-top__msg,
-body.cp-lock .web-top__btn,
-body.cp-lock .web-top__cart{display:none!important}
+/* #bugfix-20261209 营地介绍详情全屏浮层打开时，整个全局顶栏（含消息铃铛/返回/购物车/
+   左侧标识）一律收起——它们与浮层自带的返回栏同处左上角，重叠成「双重图标」。
+   浮层是独立全屏层，顶栏此时无任何作用；整栏隐藏比逐个元素隐藏更杜绝透出。 */
+body.cp-lock .web-top{display:none!important}
 .cp-lv{position:fixed;inset:0;z-index:72;background:var(--cp-bg);display:flex;flex-direction:column;
   font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
   -webkit-font-smoothing:antialiased;animation:cpLvIn .22s ease}

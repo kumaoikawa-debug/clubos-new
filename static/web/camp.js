@@ -41,7 +41,15 @@ function _svg(p){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+p+'</svg>
 function _uid(){try{return (typeof USER!=='undefined'&&USER)||0}catch(e){return 0}}
 function _guest(){return {name:CAMP_GUEST.name||((typeof PAYER_NAME!=='undefined'&&PAYER_NAME)||''),
                           phone:CAMP_GUEST.phone||((typeof PAYER_PHONE!=='undefined'&&PAYER_PHONE)||'')};}
-function _safeUrl(u){const s=String(u||'');
+function _safeUrl(u){let s=String(u||'').trim();if(!s)return '';let m;
+  /* 2026-12-09「详情图不显示」兼容层：后台/旧数据的图片 URL 有四种形状，统一改写成
+     C 端公开代理（camp-media-file）。不改库就能救回存量图：
+     ① 绝对地址挂本站资源 → 剥域名成相对路径（小程序 webview 同域加载）；
+     ② /api/club/{id}/camp-media-file/* 后台预览形状 → C 端无登录态必 401，转公开代理；
+     ③ /static/uploads/{id}/camp/* → 生产网关挡该路径（营地 v4 结论），直连必 404，转代理。 */
+  m=s.match(/^https?:\/\/[^\/]+(\/(?:api\/club\/\d+\/camp-media-file\/|static\/uploads\/\d+\/camp\/).+)$/i);if(m)s=m[1];
+  m=s.match(/^\/api\/club\/(\d+)\/camp-media-file\/(.+)$/);if(m)s='/api/public/clubs/'+m[1]+'/camp-media-file/'+m[2];
+  m=s.match(/^\/static\/uploads\/(\d+)\/camp\/(.+)$/);if(m)s='/api/public/clubs/'+m[1]+'/camp-media-file/uploads/'+m[1]+'/camp/'+m[2];
   if(/^(https?:\/\/|\/static\/|\/uploads\/|data:image\/)/i.test(s))return s;
   /* #809 修复「后台传图前端不显示」：营地素材工作台的公开代理路径（服务端 _camp_safe_url 已放行同一形状） */
   if(s.startsWith('/api/public/clubs/')&&(s.includes('/camp-media-file/')||s.includes('/camp-src-file/')))return s;
@@ -788,7 +796,11 @@ function _campRichHtml(raw){
     [...n.attributes].forEach(a=>{
       const k=a.name.toLowerCase(),v=a.value;
       if(k==='src'&&tag==='img'){
-        if(!/^\/api\/public\/clubs\/\d+\/camp-media-file\/|^\/static\/uploads\/\d+\/camp\//.test(v))n.removeAttribute(a.name);
+        /* 2026-12-09：先过 _safeUrl 兼容层（/api/club 预览形状、/static/uploads 旧形状、绝对域名
+           都改写成公开代理），再只认营地媒体两种形状——外链图依旧不放行。 */
+        const fixed=_safeUrl(v);
+        if(fixed&&/^\/api\/public\/clubs\/\d+\/camp-media-file\/|^\/static\/uploads\/\d+\/camp\//.test(fixed))n.setAttribute('src',fixed);
+        else n.removeAttribute(a.name);
       }else if(k==='class'){
         const ok=[...(n.classList||[])].filter(x=>['ca-rt-video','ca-rt-note','cp-rich-img'].includes(x));
         if(ok.length)n.setAttribute('class',ok.join(' '));else n.removeAttribute(a.name);
