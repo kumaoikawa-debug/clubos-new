@@ -877,44 +877,41 @@
    详情页只显示人数摘要，不再常驻铺开姓名/证件表单。这里只是摘要占位卡的样式。 */
 .w-pax-summary{margin-top:10px;padding:11px 13px;border:1px dashed var(--w-line);border-radius:12px;background:#fbfcfa;font-size:13px;line-height:1.5;color:var(--w-muted)}
 .w-pax-summary b{color:var(--w-ink,#121714);font-weight:700}
-/* 参加人卡：每位一张，六格两列。字段各自带标签（原来只有 placeholder） */
-.w-pax{margin-top:12px;padding:13px;border:1px solid var(--w-line);border-radius:14px;background:#fcfdfb}
-.w-pax__hd{display:flex;align-items:center;gap:7px}
+/* ── 报名参加人资料（2026-12-09 重做）────────────────────────────────
+   每位一张白底卡片 + 编号圆点；去掉嵌套分组标题，选填直接标注在字段标签上。
+   .w-fld 只被这个表单使用（全项目 grep 已核），可整体重做。 */
+.w-pax{margin-top:12px;padding:15px 14px 16px;border:1px solid #e9eee9;border-radius:16px;background:#fff;box-shadow:0 2px 10px rgba(23,42,32,.04)}
+.w-pax:first-child{margin-top:0}
+.w-pax__hd{display:flex;align-items:center;gap:8px}
 .w-pax__idx{
-  width:20px;height:20px;flex:0 0 20px;display:grid;place-items:center;
-  background:var(--w-brand-soft);color:var(--w-brand);border-radius:6px;
+  width:22px;height:22px;flex:0 0 22px;display:grid;place-items:center;
+  background:var(--w-brand-soft);color:var(--w-brand);border-radius:999px;
+  font-size:12px;font-weight:750;
 }
-.w-pax__idx svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round}
-.w-pax__hd b{font-size:12.5px;font-weight:650}
-.w-pax__tag{font-size:11.5px;color:var(--w-muted);padding:2px 7px;border-radius:99px;background:#eff1ee}
+.w-pax__hd b{font-size:13.5px;font-weight:700;letter-spacing:-.1px}
+.w-pax__tag{font-size:11px;color:var(--w-brand);padding:2.5px 8px;border-radius:999px;background:var(--w-brand-soft);font-weight:600}
 .w-pax__del{
-  margin-left:auto;border:0;background:none;padding:2px 4px;
-  color:var(--w-muted);font-size:11px;cursor:pointer;
+  margin-left:auto;border:0;background:none;padding:4px 6px;
+  color:var(--w-muted);font-size:12px;cursor:pointer;
 }
 .w-pax__del:active{color:var(--w-accent)}
-.w-pax__grid{margin-top:11px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
-/* 2026-11-17 参加人资料分组：身份 / 联系方式 / 紧急联系人(可后补)。
-   分组标题跨两列；「可后补」一组整体弱化，让顾客一眼分清先后。 */
-.w-pax__sec{grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--w-brand);margin:4px 0 1px}
-.w-pax__sec::before{content:"";width:3px;height:12px;border-radius:2px;background:var(--w-brand)}
-.w-pax__sec.is-soft{color:var(--w-muted);margin-top:8px}
-.w-pax__sec.is-soft::before{background:var(--w-line)}
+.w-pax__grid{margin-top:13px;display:grid;grid-template-columns:1fr 1fr;gap:13px 10px}
 /* #bugfix-20261209 报名表单"断层/跳行"：2 列网格里证件号码、手机号各自落单，
    右半留白且下一分组被顶到新行，视觉上像断了一截。这两项都是长内容（18 位证件号 /
    11 位手机号），本就该独占整行；占满后每组字段数成双，排列规整不再跳行。 */
 #paxForms .w-fld[data-key="idNumber"],
 #paxForms .w-fld[data-key="phone"]{grid-column:1/-1}
-#paxForms .w-fld.is-soft{opacity:.82}
-.w-fld{display:grid;gap:5px;min-width:0}
-.w-fld>span{font-size:11px;font-weight:600;color:var(--w-muted)}
-.w-fld>span i{color:var(--w-accent);font-style:normal;margin-left:2px}
+.w-fld{display:grid;gap:6px;min-width:0}
+.w-fld>span{font-size:12px;font-weight:600;color:#5c6a63;display:flex;align-items:baseline;gap:5px}
+.w-fld>span i{color:var(--w-accent);font-style:normal}
+.w-fld__opt{font-size:10.5px;color:#9aa69f;font-style:normal;font-weight:500;letter-spacing:.02em}
 .w-fld input,.w-fld select{
-  width:100%;min-height:40px;padding:9px 11px;border:1px solid var(--w-line);border-radius:10px;
-  background:#fff;color:var(--w-ink);font-family:inherit;font-size:13px;outline:0;
+  width:100%;min-height:44px;padding:10px 12px;border:1px solid #e0e6e1;border-radius:12px;
+  background:#fff;color:var(--w-ink);font-family:inherit;font-size:14px;outline:0;
   transition:border-color .2s,box-shadow .2s;
 }
-.w-fld input:focus,.w-fld select:focus{border-color:#b9c8bd;box-shadow:0 0 0 3px rgba(21,98,67,.08)}
-.w-fld input::placeholder{color:#aab3ad}
+.w-fld input:focus,.w-fld select:focus{border-color:var(--w-brand);box-shadow:0 0 0 3px rgba(21,98,67,.09)}
+.w-fld input::placeholder{color:#b0b8b2}
 /* 证件类型是选单（shared.js 的 ID_TYPES）：隐藏原生箭头，画一个与整套图标
    同笔画的 chevron；占位态（未选择）文字置灰，与 input 的 placeholder 一致。 */
 .w-fld select{
@@ -926,6 +923,17 @@
 /* 校验不过的字段：红框 + 字段内联报错（点「立即报名」时由 paxShowError 写入） */
 .w-fld input.is-bad,.w-fld select.is-bad{border-color:#c0392b;box-shadow:0 0 0 3px rgba(192,57,43,.10)}
 .w-fld .fld-err{color:#c0392b;font-size:11px;line-height:1.5}
+/* 弹窗壳层打磨：.pax-ov 只挂在报名参加人这一个弹窗上（openParticipantDialog 里加），
+   不影响其它 uxDialog 弹窗。 */
+.pax-ov .ux-dialog{border-radius:20px}
+.pax-ov .ux-dialog-head{padding:18px 56px 12px 18px;border-bottom:0}
+.pax-ov .ux-dialog-head h2{font-size:19px;margin:0;letter-spacing:-.3px}
+.pax-ov .ux-dialog-head p{font-size:12.5px;margin-top:5px}
+.pax-ov .ux-dialog-body{padding:4px 16px 8px}
+.pax-ov .ux-dialog-foot{gap:10px;padding:12px 18px calc(14px + env(safe-area-inset-bottom,0px));border-top:1px solid #f0f3ef}
+.pax-ov .ux-dialog-foot .btn{min-height:46px;border-radius:13px;font-size:14.5px;font-weight:700}
+.pax-ov .ux-dialog-foot .btn.ghost{flex:0 0 auto;color:var(--w-muted);background:#f3f5f2;border:0}
+.pax-ov .ux-dialog-foot .btn.pax-confirm{flex:1;background:var(--w-ink,#16211b);color:#fff;border:0;box-shadow:0 6px 18px rgba(16,30,22,.16)}
 
 /* 提交按钮：把「要付多少」写在按钮上，省掉一次「点了才知道多少钱」的往返 */
 .w-submit{
@@ -1277,7 +1285,9 @@
   .w-shop__body{grid-template-columns:80px minmax(0,1fr)}
   .w-hero h1{font-size:26px}
   .w-me__grid{grid-template-columns:repeat(4,1fr)}
-  .w-pax__grid{grid-template-columns:1fr}
+  /* 报名参加人卡：380px 下保持两列（姓名/证件类型等成对字段各 ~165px 仍宽松），
+     单列会把表单拉得过长；长内容字段本就整行占满，不会溢出。 */
+  .w-pax__grid{gap:12px 8px}
   .w-submit{padding:14px 16px;font-size:14px}
 }
 

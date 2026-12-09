@@ -2651,31 +2651,30 @@ function paintPaxSummary(){
 }
 function renderParticipantForms(){
   const box=$('#paxForms');if(!box)return;
-  /* 2026-11-17 分组重排：身份（必填）/ 联系方式 / 紧急联系人（可后补）。
-     只是视觉分组 + 顺序调整，data-key 全部不变，校验与定位逻辑零改动。 */
-  const sec=(t,soft)=>`<div class="w-pax__sec${soft?' is-soft':''}">${t}</div>`;
+  /* 2026-12-09 UI 重做：去掉「身份信息 / 联系方式 / 紧急联系人」三层嵌套分组标题
+     （分组小标题 + 字段标签两层文字叠在一起，又长又乱，"联系方式"组下还只有一个字段）。
+     现在每位参与人一张干净卡片，必填/选填直接在字段标签上标注。
+     data-key 全部不变，校验与定位逻辑零改动。 */
   box.innerHTML=bookingParticipants.map((p,i)=>`<div class="w-pax">
-    <div class="w-pax__hd"><span class="w-pax__idx">${WI.pax}</span><b>参与人 ${i+1}</b>${i===0?'<span class="w-pax__tag">可与付款人相同</span>':''}
+    <div class="w-pax__hd"><span class="w-pax__idx">${i+1}</span><b>参与人 ${i+1}</b>${i===0?'<span class="w-pax__tag">可与付款人相同</span>':''}
       ${bookingParticipants.length>1?`<button class="w-pax__del" type="button" data-del="${i}" aria-label="移除参与人 ${i+1}">移除</button>`:''}</div>
     <div class="w-pax__grid">
-      ${sec('身份信息 · 投保与实名所需')}
       ${paxField(i,'name','姓名',p.name,{req:1,ph:'与证件一致'})}
       ${paxField(i,'idType','证件类型',p.idType,{req:1,options:1})}
       ${paxField(i,'idNumber','证件号码',p.idNumber,{req:1,ph:idTypePlaceholder(p.idType)})}
-      ${sec('联系方式')}
       ${paxField(i,'phone','手机号',p.phone,{req:1,type:'tel',ph:'11 位手机号'})}
-      ${sec('紧急联系人 · 可稍后补',true)}
-      ${paxField(i,'emergencyContactName','紧急联系人',p.emergencyContactName,{ph:'选填'})}
-      ${paxField(i,'emergencyContactPhone','联系人电话',p.emergencyContactPhone,{ph:'选填'})}
+      ${paxField(i,'emergencyContactName','紧急联系人',p.emergencyContactName,{ph:'姓名或称呼',opt:1})}
+      ${paxField(i,'emergencyContactPhone','联系人电话',p.emergencyContactPhone,{ph:'选填',opt:1})}
     </div></div>`).join('');
 }
 function paxField(i,key,label,val,o){
   o=o||{};
   const mark=o.req?'<i aria-hidden="true">*</i>':'';
+  const hint=o.opt?'<em class="w-fld__opt">选填</em>':'';
   const ctl=o.options
     ?`<select data-empty="${val?'0':'1'}" onchange="participantIdType(${i},this.value)">${idTypeOptionsHtml(val)}</select>`
     :`<input type="${o.type||'text'}" value="${esc(val||'')}" placeholder="${o.ph||''}" autocomplete="off" oninput="participantField(${i},'${key}',this.value)">`;
-  return `<label class="w-fld" data-pax="${i}" data-key="${key}"><span>${label}${mark}</span>${ctl}</label>`;
+  return `<label class="w-fld" data-pax="${i}" data-key="${key}"><span>${label}${mark}${hint}</span>${ctl}</label>`;
 }
 /* 证件类型变化：同步证件号码输入框的占位示例（按类型给格式提示），并清掉错误高亮。
    刻意不整卡重渲染 —— 重渲染会丢焦点，顾客正输到一半会被打断。 */

@@ -146,7 +146,10 @@ window.signupNow=async function(){if(!currentAct||!currentOcc){toast('请先选�
 async function openParticipantDialog(){
   const n=bookingParticipants.length;
   /* desc 会被 uxDialog 走 esc()，必须是纯文本，不能塞 <b>。星号用字符本身即可。 */
-  const ov=uxDialog({title:'填写参加人资料',desc:'共 '+n+' 位参加人 · 带 * 为必填，证件用于投保与实名出行。',body:'<div id="paxForms"></div>',foot:'<button type="button" class="btn ghost" data-cancel>再想想</button><button type="button" class="btn" id="paxConfirmBtn" style="background:var(--brand,#1a2b23);color:#fff">确认报名并支付</button>',wide:true});
+  const ov=uxDialog({title:'填写参加人资料',desc:'共 '+n+' 位参加人 · 带 * 为必填，证件仅用于投保与实名出行。',body:'<div id="paxForms"></div>',foot:'<button type="button" class="btn ghost" data-cancel>再想想</button><button type="button" class="btn pax-confirm" id="paxConfirmBtn">确认报名并支付</button>',wide:true});
+  /* .pax-ov 只加在报名参加人这一个弹窗上：壳层打磨（标题/留白/底部按钮）作用域收在这里，
+     不影响其它 uxDialog 弹窗的观感。 */
+  ov.classList.add('pax-ov');
   if(typeof renderParticipantForms==='function')renderParticipantForms();
   const bodyEl=ov.querySelector('.ux-dialog-body');if(bodyEl){bodyEl.style.maxHeight='68vh';bodyEl.style.overflowY='auto'}
   /* #bugfix-20261209 报名多人填写"断层/跳行"：手机上软键盘弹起会把正在输入的框顶出
