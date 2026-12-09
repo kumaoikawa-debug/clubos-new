@@ -385,6 +385,20 @@
 .ca-mwb .ca-rt__head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid #e8eee9}
 .ca-mwb .ca-rt__title{font-size:14px;font-weight:750;color:#24382c}
 .ca-mwb .ca-rt__sub{font-size:11.5px;color:#8a9a90;margin-top:2px}
+/* 2026-12-09 图文详情双模式：AI 订阅显示「AI 智能排版 / 手动编辑」两 tab；普通订阅不渲染 tab 与素材区 */
+.ca-mwb .ca-rt__tabs{display:flex;gap:6px;padding:10px 14px 0;background:#fff}
+.ca-mwb .ca-rt__tab{height:34px;padding:0 16px;border:1px solid #dfe8e1;border-bottom:2px solid transparent;border-radius:8px 8px 0 0;background:#f7f9f8;color:#5c6b62;font:650 12.5px/32px var(--font,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif);cursor:pointer}
+.ca-mwb .ca-rt__tab:hover{background:#eef5f0}
+.ca-mwb .ca-rt__tab.on{background:#fff;color:#2f6b48;border-color:#cde4d5;border-bottom-color:#2f6b48}
+.ca-mwb .ca-rt__aimode{padding:12px 14px;background:linear-gradient(180deg,#f6fbf7,#fff);border-bottom:1px solid #e8eee9}
+.ca-mwb .ca-rt__aihint{font-size:12px;line-height:1.7;color:#3c5c48;background:#eaf5ee;border:1px solid #cde4d5;border-radius:8px;padding:9px 12px;margin-bottom:12px}
+.ca-mwb .ca-rt__aiform{display:flex;flex-direction:column;gap:6px}
+.ca-mwb .ca-rt__ailbl{font-size:12px;font-weight:650;color:#41505a}
+.ca-mwb .ca-rt__brief{width:100%;box-sizing:border-box;min-height:76px;resize:vertical;border:1px solid #dfe8e1;border-radius:8px;padding:9px 11px;font:400 12.5px/1.7 var(--font,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif);color:#24382c;outline:none}
+.ca-mwb .ca-rt__brief:focus{border-color:#2f6b48;box-shadow:0 0 0 3px rgba(47,107,72,.08)}
+.ca-mwb .ca-rt__docs{font-size:11.5px;color:#5c6b62}
+.ca-mwb .ca-rt__air{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:4px}
+.ca-mwb .ca-rt__airef{font-size:11.5px;color:#7a8a80}
 .ca-mwb .ca-rt__notice{margin:0;padding:10px 14px;font-size:12px;line-height:1.6;color:#7a5b2e;background:#fff6e4;border-bottom:1px solid #f0e2c8}
 .ca-mwb .ca-rt__notice.is-ai{color:#2f6b48;background:#eaf5ee;border-bottom-color:#cde4d5}
 .ca-mwb .ca-rt__toolbar{background:#f7f9f8;border-bottom:1px solid #e8eee9;padding:8px 10px;display:flex;flex-direction:column;gap:6px}

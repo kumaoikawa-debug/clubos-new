@@ -720,6 +720,7 @@ let CAMP_MWB_SEQ=1;
 let CAMP_MWB_DRAFT={detailHtml:'',dirty:false};  // 重绘时保留编辑框内容，保存成功后清空
 let CAMP_MWB_LAST_MEDIA=[];                   // 当前对象已上传照片，供编辑框插图
 let CAMP_MWB_AI_ACCESS=null;                  // dashboard.aiAccess 缓存，null=未取
+let CAMP_MWB_MODE='ai';                       // 图文详情模式：ai=上传资料自动排版 / manual=纯手动编辑框
 function _campMediaSectionHtml(kind,id){
   CAMP_MWB_DRAFT={detailHtml:'',dirty:false}; CAMP_MWB_QUEUE=[]; CAMP_MWB_LAST_MEDIA=[];
   return `<div class="ca-mwb" id="caMwb" data-kind="${kind}" data-id="${id}"></div>`;
@@ -861,11 +862,29 @@ async function _campRenderMwb(kind,id){
     <div class="ca-rt">
       <div class="ca-rt__head"><div>
         <div class="ca-rt__title">图文详情</div>
-        <div class="ca-rt__sub">一个编辑框写完文字与图片，普通订阅也能完整编辑</div></div>
+        <div class="ca-rt__sub">${CAMP_MWB_AI_ACCESS?'AI 订阅：上传资料自动排版，也可手动编辑':''}</div></div>
         <button type="button" class="ca-btn sm" onclick="caRtSave()">保存图文详情</button></div>
+      ${CAMP_MWB_AI_ACCESS?`<div class="ca-rt__tabs">
+        <button type="button" class="ca-rt__tab ${CAMP_MWB_MODE==='ai'?'on':''}" onclick="caRtMode('ai')">✦ AI 智能排版</button>
+        <button type="button" class="ca-rt__tab ${CAMP_MWB_MODE==='manual'?'on':''}" onclick="caRtMode('manual')">✎ 手动编辑</button>
+      </div>
+      <div class="ca-rt__aimode" id="caRtAiMode" style="display:${CAMP_MWB_MODE==='ai'?'block':'none'}">
+        <div class="ca-rt__aihint">上传资料后点「一键 AI 排版」——照片用上方「营地照片」区已上传的（被引用的会自动作为素材），再补充文字要点或 Word/PDF 资料文件，AI 自动排版成图文介绍。生成结果写入下方编辑框，可继续修改。</div>
+        <div class="ca-rt__aiform">
+          <label class="ca-rt__ailbl">文字要点 / 介绍素材</label>
+          <textarea id="caRtBrief" class="ca-rt__brief" rows="4" placeholder="例：湖畔营地，可划皮划艇、漫步芦苇花谷；含床型、可住人数、配套设施、到达方式与退改规则…"></textarea>
+          <label class="ca-rt__ailbl">补充资料文件（可选 · Word / PDF / TXT / 图片 · 合计 ≤20MB）</label>
+          <input type="file" id="caRtDocs" class="ca-rt__docs" multiple accept=".doc,.docx,.pdf,.txt,.md,.png,.jpg,.jpeg,.webp,.gif">
+          <div class="ca-rt__air">
+            <span class="ca-rt__airef">已上传照片 ${arr.length} 张将作为素材自动引用 · 版式
+              <select class="ca-rt__sel" id="caRtTpl"><option value="classic">经典图文</option><option value="story">营地叙事</option><option value="magazine">杂志大图</option><option value="spec">参数优先</option></select></span>
+            <button type="button" class="ca-rt__ai" id="caRtAiBtn" onclick="caRtAiGenerate()">✦ 一键 AI 排版</button>
+          </div>
+        </div>
+      </div>`:''}
       <div class="ca-rt__notice${CAMP_MWB_AI_ACCESS?' is-ai':''}">${CAMP_MWB_AI_ACCESS
-        ? '当前是 AI 订阅：工具栏的「AI 生成图文详情」会把结果回填到同一个编辑框，生成后仍可继续修改。'
-        : '当前是普通订阅：可以手动排版完整图文详情，不消耗 Credits；需要一键生成时再升级到带 AI 的套餐。'}</div>
+        ? '两种方式共用同一个图文详情编辑框：AI 排版生成后仍可手动修改；切换模式不会丢失已编辑内容。'
+        : '当前是普通订阅：只有一个图文编辑框——直接上传一张长图，或在框内自行排版文字与图片，不消耗 Credits。'}</div>
       <div class="ca-rt__toolbar">
         <div class="ca-rt__row">
           <button type="button" class="ca-rt__btn" title="撤销" onclick="caRtCmd('undo')">↶</button>
@@ -878,7 +897,6 @@ async function _campRenderMwb(kind,id){
           <button type="button" class="ca-rt__btn is-u" title="下划线" onclick="caRtCmd('underline')">U</button>
           <button type="button" class="ca-rt__btn is-s" title="删除线" onclick="caRtCmd('strikeThrough')">S</button>
           <label class="ca-rt__color" title="字体颜色">A<input type="color" value="#17694A" oninput="caRtColor(this.value)"></label>
-          ${CAMP_MWB_AI_ACCESS?'<button type="button" class="ca-rt__ai" id="caRtAiBtn" onclick="caRtAiGenerate()">AI 生成图文详情</button>':''}
         </div>
         <div class="ca-rt__row">
           <button type="button" class="ca-rt__btn" title="左对齐" onclick="caRtCmd('justifyLeft')">左</button>
@@ -1082,17 +1100,30 @@ window.caRtSave=async function(silent){
     return true;
   }catch(e){if(!silent)showAlert({title:'保存失败',message:e.message||'请重试'});return false;}
 };
+/* 双模式切换：只切 UI，不碰编辑框内容（共用同一份草稿，切换不丢内容）。 */
+window.caRtMode=function(m){
+  CAMP_MWB_MODE=(m==='manual'?'manual':'ai');
+  document.querySelectorAll('.ca-rt__tab').forEach(function(t){t.classList.toggle('on',t.getAttribute('onclick').indexOf("'"+CAMP_MWB_MODE+"'")>=0);});
+  const ai=document.getElementById('caRtAiMode');if(ai)ai.style.display=(CAMP_MWB_MODE==='ai'?'block':'none');
+};
 window.caRtAiGenerate=async function(){
   if(!CAMP_MWB_AI_ACCESS){toast('当前是普通订阅，升级到带 AI 的套餐后可使用');return;}
   const box=document.getElementById('caMwb');if(!box)return;
   const kind=box.getAttribute('data-kind'),id=Number(box.getAttribute('data-id'));
   if(!id){toast('请先保存基础信息再生成详情');return;}
   const c=document.getElementById('caRtCanvas');
-  const prompt=(c&&(c.innerText||c.textContent)||'').trim()||'写一段营地介绍：湖景、床型、容纳人数、设施、到达方式与退改规则。';
+  /* 素材来源：AI 模式专属「文字要点」框优先；没填则回落编辑框现有文字（兼容旧习惯）。 */
+  const brief=document.getElementById('caRtBrief');
+  const briefText=(brief&&(brief.value||'').trim())||'';
+  const prompt=briefText||((c&&(c.innerText||c.textContent)||'').trim())||'写一段营地介绍：湖景、床型、容纳人数、设施、到达方式与退改规则。';
+  const tpl=document.getElementById('caRtTpl');const template=(tpl&&tpl.value)||'classic';
+  const docs=document.getElementById('caRtDocs');
   const btn=document.getElementById('caRtAiBtn');if(btn)btn.disabled=true;
   try{
     const fd=new FormData();fd.append('target_kind',kind);fd.append('target_id',id);
-    fd.append('prompt',prompt);fd.append('template','classic');
+    fd.append('prompt',prompt);fd.append('template',template);
+    /* 资料文件（Word/PDF/图片等）一并提交给后端解析；照片仍走已上传相册（后端按 target 自动取）。 */
+    if(docs&&docs.files&&docs.files.length){for(const f of docs.files)fd.append('files',f);}
     const r=await fetch(`/api/club/${CLUB}/camp-ai/generate`,{method:'POST',body:fd});
     const j=await r.json().catch(()=>({}));
     if(!r.ok){toast(j.detail||'生成失败');return;}
