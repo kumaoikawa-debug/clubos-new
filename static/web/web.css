@@ -899,7 +899,11 @@
 .w-pax__sec::before{content:"";width:3px;height:12px;border-radius:2px;background:var(--w-brand)}
 .w-pax__sec.is-soft{color:var(--w-muted);margin-top:8px}
 .w-pax__sec.is-soft::before{background:var(--w-line)}
-#paxForms .w-fld[data-key="idNumber"]{grid-column:1/-1}
+/* #bugfix-20261209 报名表单"断层/跳行"：2 列网格里证件号码、手机号各自落单，
+   右半留白且下一分组被顶到新行，视觉上像断了一截。这两项都是长内容（18 位证件号 /
+   11 位手机号），本就该独占整行；占满后每组字段数成双，排列规整不再跳行。 */
+#paxForms .w-fld[data-key="idNumber"],
+#paxForms .w-fld[data-key="phone"]{grid-column:1/-1}
 #paxForms .w-fld.is-soft{opacity:.82}
 .w-fld{display:grid;gap:5px;min-width:0}
 .w-fld>span{font-size:11px;font-weight:600;color:var(--w-muted)}

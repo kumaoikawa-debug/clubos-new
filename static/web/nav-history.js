@@ -30,6 +30,9 @@ function isSheetOpen(){
   if(d('wNoticeSheet')||d('wLeaderSheet')) return true;
   /* #821 营地商品详情是挂在 body 上的全屏层，手势要让它自己处理返回 */
   if(d('cpDetailHost')) return true;
+  /* #bugfix-20261209 营地介绍详情浮层同理：它是 body 级全屏层，右滑关闭由 camp.js
+     自己绑定；这里必须让全局手势让开，否则左滑会误触发 appBack 跳到上一个 tab。 */
+  if(d('cpIntroHost')) return true;
   if(document.querySelector('.ux-overlay:not([hidden])')) return true;
   var dg=document.querySelector('[role="dialog"]');
   if(dg && dg.offsetParent!==null) return true;

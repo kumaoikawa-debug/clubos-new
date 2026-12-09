@@ -149,6 +149,21 @@ async function openParticipantDialog(){
   const ov=uxDialog({title:'填写参加人资料',desc:'共 '+n+' 位参加人 · 带 * 为必填，证件用于投保与实名出行。',body:'<div id="paxForms"></div>',foot:'<button type="button" class="btn ghost" data-cancel>再想想</button><button type="button" class="btn" id="paxConfirmBtn" style="background:var(--brand,#1a2b23);color:#fff">确认报名并支付</button>',wide:true});
   if(typeof renderParticipantForms==='function')renderParticipantForms();
   const bodyEl=ov.querySelector('.ux-dialog-body');if(bodyEl){bodyEl.style.maxHeight='68vh';bodyEl.style.overflowY='auto'}
+  /* #bugfix-20261209 报名多人填写"断层/跳行"：手机上软键盘弹起会把正在输入的框顶出
+     可视区，用户只能手动滚回去，表现为字段断层、光标跳到别处。这里在聚焦时把输入框
+     平滑滚到容器中部；用 focusin 委托绑定，多人字段重渲染后仍生效，不必逐个重绑。 */
+  if(bodyEl){
+    bodyEl.addEventListener('focusin',e=>{
+      const el=e.target;
+      if(!el||!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName))return;
+      setTimeout(()=>{
+        const top=el.getBoundingClientRect().top,box=bodyEl.getBoundingClientRect();
+        if(top<box.top+8||top>box.bottom-60){
+          bodyEl.scrollTo({top:bodyEl.scrollTop+(top-box.top)-box.height/2,behavior:'smooth'});
+        }
+      },120);
+    });
+  }
   ov.querySelector('[data-cancel]').onclick=()=>ov.uxClose();
   ov.querySelector('#paxConfirmBtn').onclick=async()=>{
     if(typeof paxClearAllErrors==='function')paxClearAllErrors();

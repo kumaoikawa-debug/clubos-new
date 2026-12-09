@@ -850,9 +850,24 @@ function _paintIntro(){
   if(!node){node=document.createElement('div');node.id='cpIntroHost';document.body.appendChild(node);}
   node.innerHTML=html;
   document.body.classList.add('cp-lock');
+  /* #bugfix-20261209 营地介绍详情「右划返回上一页」：这是 body 级全屏浮层，
+     全局手势(nav-history.js)已对 cpIntroHost 让路，这里自己绑右滑关闭。
+     只认横向为主、位移够长的手势；纵向滚动内容时不误触。用一次性监听，关闭即解绑。 */
+  var sx=0,sy=0,tracking=false;
+  var onStart=function(e){if(e.touches.length!==1){tracking=false;return}sx=e.touches[0].clientX;sy=e.touches[0].clientY;tracking=true;};
+  var onEnd=function(e){
+    if(!tracking){return}tracking=false;
+    var t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
+    if(dx>60&&Math.abs(dx)>Math.abs(dy)*1.4&&window.campCloseIntro)window.campCloseIntro();
+  };
+  var scroller=node.querySelector('.cp-intro__scroll')||node;
+  scroller.addEventListener('touchstart',onStart,{passive:true});
+  scroller.addEventListener('touchend',onEnd,{passive:true});
+  node._cpSwipeOff=function(){scroller.removeEventListener('touchstart',onStart);scroller.removeEventListener('touchend',onEnd);};
 }
 window.campCloseIntro=function(){
-  const n=document.querySelector('#cpIntroHost');if(n)n.remove();
+  const n=document.querySelector('#cpIntroHost');
+  if(n){if(typeof n._cpSwipeOff==='function')n._cpSwipeOff();n.remove();}
   document.body.classList.remove('cp-lock');CAMP_INTRO=null;
 };
 
