@@ -18,7 +18,7 @@ with conn() as c:
     c.executemany('INSERT INTO users(name,phone) VALUES(?,?)', [('Member A','13900009001'),('Member B','13900009002'),('Leader','13900009003')])
     c.executemany('INSERT INTO club_members(club_id,user_id,club_points_balance) VALUES(1,?,?)', [(1,1000),(2,500)])
     c.execute("INSERT INTO club_member_tiers(club_id,name,rank,access_mode,price) VALUES(1,'Paid card',50,'PURCHASE',399)")
-    c.execute("INSERT INTO points_mall_items(club_id,item_type,title,points_cost,stock) VALUES(1,'goods','Test item',100,10)")
+    c.execute("INSERT INTO points_mall_items(club_id,item_type,title,points_cost,stock) VALUES(1,'service','Test item',100,10)")
     for name,role,uid,cid in [('member','member',2,None),('leader','leader',3,1),('club','club',None,1)]:
         c.execute('INSERT INTO auth_accounts(username,password_hash,role,user_id,club_id) VALUES(?,?,?,?,?)',
                   (name,hash_password('Test-only-password-2026!'),role,uid,cid))

@@ -1000,6 +1000,9 @@ CREATE TABLE IF NOT EXISTS points_mall_redemptions (
   status TEXT NOT NULL DEFAULT 'issued',       -- issued=待核销 / verified=已核销
   verified_at TEXT,
   verified_by TEXT,
+  ship_name TEXT,                              -- 2026-12-10 实物邮寄：兑换时快照的收货人
+  ship_phone TEXT,
+  ship_address TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(club_id) REFERENCES clubs(id),
   FOREIGN KEY(item_id) REFERENCES points_mall_items(id),
@@ -2940,6 +2943,9 @@ CREATE TABLE IF NOT EXISTS gear_mall_redemptions (
   status TEXT NOT NULL DEFAULT 'issued',       -- issued=待核销 / verified=已核销
   verified_at TEXT,
   verified_by TEXT,
+  ship_name TEXT,                              -- 2026-12-10 实物邮寄：兑换时快照的收货人
+  ship_phone TEXT,
+  ship_address TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(item_id) REFERENCES gear_mall_items(id),
   FOREIGN KEY(user_id) REFERENCES users(id)

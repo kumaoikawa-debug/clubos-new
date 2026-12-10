@@ -214,6 +214,12 @@ def _run_compat_migrations(c):
         _ensure_column(c,_t,'access_token','access_token TEXT')
         _ensure_column(c,_t,'last_message_at','last_message_at TEXT')
         _ensure_column(c,_t,'unread_customer','unread_customer INTEGER NOT NULL DEFAULT 0')
+    # 2026-12-10 积分商城实物邮寄：两商城兑换记录补「收货地址快照」三列
+    # （旧库补列，新库由 schema.sql 直接建）。快照在兑换时定格，事后改地址簿不影响历史单。
+    for _t in ('points_mall_redemptions','gear_mall_redemptions'):
+        _ensure_column(c,_t,'ship_name','ship_name TEXT')
+        _ensure_column(c,_t,'ship_phone','ship_phone TEXT')
+        _ensure_column(c,_t,'ship_address','ship_address TEXT')
     _ensure_column(c,'products','is_featured','is_featured INTEGER NOT NULL DEFAULT 0')
     _ensure_column(c,'users','platform_member','platform_member INTEGER NOT NULL DEFAULT 0')
     _ensure_column(c,'users','platform_member_since','platform_member_since TEXT')

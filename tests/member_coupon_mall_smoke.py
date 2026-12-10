@@ -176,10 +176,17 @@ def main():
        '优惠券类兑换 → 券直接进券包', r.text[:150])
     ok((r.json().get('wallet') or {}).get('clubPoints') == 500, '兑换后积分扣减 800→500')
     r = c.post(f'/api/public/clubs/1/points-mall/{goods_item}/redeem', json={'userId': uid2})
+    ok(r.status_code == 409, '实物兑换缺收货地址 → 409', r.text[:80])
+    r = c.post(f'/api/public/clubs/1/points-mall/{goods_item}/redeem',
+               json={'userId': uid2, 'shipName': '测试收货人', 'shipPhone': '13800000000',
+                     'shipAddress': '测试省 测试市 测试区 测试路 1 号'})
     ok(r.status_code == 200 and str(r.json().get('code') or '').startswith('PM-'),
-       '实物类兑换 → 生成 PM- 核销码', r.text[:120])
+       '实物类兑换（带收货地址）→ 生成 PM- 核销码', r.text[:120])
     verify_code = r.json().get('code')
     ok((r.json().get('wallet') or {}).get('clubPoints') == 0, '积分扣减 500→0')
+    r = c.get('/api/club/1/points-mall/redemptions')
+    ship_ok = any(x.get('ship_name') == '测试收货人' and x.get('ship_address') for x in (r.json() or []))
+    ok(ship_ok, '兑换记录含收货地址快照', r.text[:120])
     r = c.post(f'/api/public/clubs/1/points-mall/{goods_item}/redeem', json={'userId': uid2})
     ok(r.status_code == 409, '积分不足兑换 → 409', r.text[:80])
 

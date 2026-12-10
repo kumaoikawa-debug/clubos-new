@@ -95,7 +95,9 @@ class GearPointsMallEngine:
         c.execute('DELETE FROM gear_mall_items WHERE id=?', (int(item_id),))
 
     # ── C 端：兑换 ────────────────────────────────────────────────────────
-    def redeem(self, c, *, item_id: int, user_id: int) -> dict[str, Any]:
+    def redeem(self, c, *, item_id: int, user_id: int,
+               ship_name: str | None = None, ship_phone: str | None = None,
+               ship_address: str | None = None) -> dict[str, Any]:
         it = c.execute('SELECT * FROM gear_mall_items WHERE id=? AND status="active"',
                        (int(item_id),)).fetchone()
         if not it:
@@ -103,6 +105,15 @@ class GearPointsMallEngine:
         it = dict(it)
         if it['stock'] is not None and int(it['stock']) <= 0:
             raise OverflowError('该兑换商品已被兑完')
+        # 2026-12-10 实物邮寄：goods 类兑换必须留收货地址（平台据此邮寄）；
+        # 地址在兑换时快照进记录，事后改地址簿不影响历史单。
+        sn = sp = sa = None
+        if it['item_type'] == 'goods':
+            sn = str(ship_name or '').strip()
+            sp = str(ship_phone or '').strip()
+            sa = str(ship_address or '').strip()
+            if not sn or not sp or not sa:
+                raise ValueError('实物兑换请先填写收货人、联系电话与收货地址')
         points = int(it['gear_points_cost'] or 0)
         c.execute('INSERT OR IGNORE INTO gear_point_accounts(user_id,balance) VALUES(?,0)', (int(user_id),))
         # 余额校验下沉进条件 UPDATE：并发下第二个请求 rowcount≠1 直接失败，不会扣成负数。
@@ -121,9 +132,9 @@ class GearPointsMallEngine:
                             'WHERE id=? AND stock>0', (it['id'],))
             if cur.rowcount != 1:
                 raise OverflowError('该兑换商品已被兑完')
-        c.execute('''INSERT INTO gear_mall_redemptions(item_id,item_title,item_type,user_id,points_spent,code,status)
-                     VALUES(?,?,?,?,?,?,?)''',
-                  (it['id'], it['title'], it['item_type'], int(user_id), points, code, 'issued'))
+        c.execute('''INSERT INTO gear_mall_redemptions(item_id,item_title,item_type,user_id,points_spent,code,status,ship_name,ship_phone,ship_address)
+                     VALUES(?,?,?,?,?,?,?,?,?,?)''',
+                  (it['id'], it['title'], it['item_type'], int(user_id), points, code, 'issued', sn, sp, sa))
         rid = int(c.execute('SELECT last_insert_rowid()').fetchone()[0])
         return {'redemptionId': rid, 'title': it['title'], 'itemType': it['item_type'],
                 'typeName': ITEM_TYPE_CN.get(it['item_type'], it['item_type']),

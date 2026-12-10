@@ -1605,7 +1605,7 @@ function meGearMallPaint(d){
         ${x.description?`<div class="pm-card__desc">${esc(x.description)}</div>`:''}
         <div class="pm-card__foot">
           <span class="pm-card__pts"><b>${Number(x.gear_points_cost||0)}</b> 装备积分</span>
-          ${off?'<span class="pm-card__off">已兑完</span>':`<button class="pm-card__btn" type="button" ${can?'':'disabled'} onclick="meRedeemGearMall(${Number(x.id)},'${esc(x.title)}',${Number(x.gear_points_cost||0)})">兑换</button>`}
+          ${off?'<span class="pm-card__off">已兑完</span>':`<button class="pm-card__btn" type="button" ${can?'':'disabled'} onclick="meRedeemGearMall(${Number(x.id)},'${esc(x.title)}',${Number(x.gear_points_cost||0)},'${esc(x.item_type||'')}')">兑换</button>`}
         </div>
       </div>
     </article>`;
@@ -1619,11 +1619,17 @@ function meGearMallPaint(d){
 }
 function meGearMallFilter(k){ window._gearMallFilter=k; const box=document.getElementById('meGearMallBody'); if(box&&window._gearMallData)box.innerHTML=meGearMallPaint(window._gearMallData); }
 function meGearMallGoRecords(){ const e=document.getElementById('pmGearRecords'); if(e&&e.scrollIntoView)e.scrollIntoView({behavior:'smooth',block:'start'}); }
-async function meRedeemGearMall(id,title,points){
-  if(!(await showConfirm({title:'确认兑换',message:`用 ${points} 装备积分兑换「${title}」？积分一旦兑换不可退回。`})))return;
+async function meRedeemGearMall(id,title,points,itemType){
+  /* 2026-12-10 实物邮寄：goods 类必须先选收货地址（后端同样硬校验），随兑换快照给平台邮寄 */
+  let ship=null;
+  if(String(itemType||'')==='goods'){
+    ship=await meShipPick();
+    if(!ship)return;
+    if(!(await showConfirm({title:'确认兑换',message:`用 ${points} 装备积分兑换「${title}」？\n\n收货：${ship.consignee} ${ship.phone}\n${ship.line}\n\n兑换后由平台按此地址邮寄，积分一旦兑换不可退回。`})))return;
+  }else if(!(await showConfirm({title:'确认兑换',message:`用 ${points} 装备积分兑换「${title}」？积分一旦兑换不可退回。`})))return;
   try{
-    const r=await api(`/api/public/gear-mall/${id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:USER})});
-    if(r&&r.code) showAlert({title:'兑换成功',message:`核销码：${r.code}\n请凭核销码到店使用，也可在「我的兑换」中随时查看。`});
+    const r=await api(`/api/public/gear-mall/${id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:USER,shipName:ship?ship.consignee:'',shipPhone:ship?ship.phone:'',shipAddress:ship?ship.line:''})});
+    if(r&&r.code) showAlert({title:'兑换成功',message:`核销码：${r.code}\n请凭核销码到店使用${ship?'；实物将寄往你预留的地址':''}，也可在「我的兑换」中随时查看。`});
     else toast('兑换成功');
     ME.ts=0; await meLoadAll(true);
     const box=document.getElementById('meGearMallBody');
@@ -1706,7 +1712,7 @@ function meMallPaint(d){
         ${x.description?`<div class="pm-card__desc">${esc(x.description)}</div>`:''}
         <div class="pm-card__foot">
           <span class="pm-card__pts"><b>${Number(x.points_cost||0)}</b> 积分</span>
-          ${off?'<span class="pm-card__off">已兑完</span>':`<button class="pm-card__btn" type="button" ${can?'':'disabled'} onclick="meRedeemMall(${Number(x.id)},'${esc(x.title)}',${Number(x.points_cost||0)})">兑换</button>`}
+          ${off?'<span class="pm-card__off">已兑完</span>':`<button class="pm-card__btn" type="button" ${can?'':'disabled'} onclick="meRedeemMall(${Number(x.id)},'${esc(x.title)}',${Number(x.points_cost||0)},'${esc(x.item_type||'')}')">兑换</button>`}
         </div>
       </div>
     </article>`;
@@ -1771,10 +1777,16 @@ SUB_ME_AFTER.gearpointlogs=async function(){
     box.innerHTML=`<div class="pm-log__sum"><span>当前装备积分</span><b>${bal}</b></div>`+rowsHtml;
   }catch(e){ box.innerHTML=empty('装备积分明细加载失败',(e&&e.message)||'请稍后再试'); }
 };
-async function meRedeemMall(id,title,points){
-  if(!(await showConfirm({title:'确认兑换',message:`用 ${points} 活动积分兑换「${title}」？积分一旦兑换不可退回。`})))return;
+async function meRedeemMall(id,title,points,itemType){
+  /* 2026-12-10 实物邮寄：goods 类必须先选收货地址（后端同样硬校验），随兑换快照给后台邮寄 */
+  let ship=null;
+  if(String(itemType||'')==='goods'){
+    ship=await meShipPick();
+    if(!ship)return;
+    if(!(await showConfirm({title:'确认兑换',message:`用 ${points} 活动积分兑换「${title}」？\n\n收货：${ship.consignee} ${ship.phone}\n${ship.line}\n\n兑换后由俱乐部按此地址邮寄，积分一旦兑换不可退回。`})))return;
+  }else if(!(await showConfirm({title:'确认兑换',message:`用 ${points} 活动积分兑换「${title}」？积分一旦兑换不可退回。`})))return;
   try{
-    const r=await api(`/api/public/clubs/${CLUB}/points-mall/${id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:USER})});
+    const r=await api(`/api/public/clubs/${CLUB}/points-mall/${id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:USER,shipName:ship?ship.consignee:'',shipPhone:ship?ship.phone:'',shipAddress:ship?ship.line:''})});
     if(r.coupon) toast(`兑换成功，「${title}」已发到你的优惠券`);
     else if(r.code) showAlert({title:'兑换成功',message:`核销码：${r.code}\n请凭核销码到店使用，也可在「我的兑换」中随时查看。`});
     else toast('兑换成功');
@@ -1783,6 +1795,44 @@ async function meRedeemMall(id,title,points){
     if(box){ const d=await api(`/api/public/clubs/${CLUB}/points-mall?user_id=${USER}`); window._mallData=d; box.innerHTML=meMallPaint(d); }
     mePaintHome();
   }catch(e){ toast((e&&e.message)||e); }
+}
+
+/* ── 实物兑换收货地址选择（2026-12-10）────────────────────────────────────
+   底部抽屉列出地址簿 + 可新增（复用 openAddressSheet）。选中返回
+   {consignee,phone,line}，关闭返回 null。字面色值（挂 body 上，不进 .web-shell）。 */
+function meShipAddrLine(a){ return [a.province||a.prov,a.city,a.district||a.dist,a.detail||a.address].filter(Boolean).join(' '); }
+function meShipPick(){
+  return new Promise(resolve=>{
+    const done=(a)=>{ if(ov.parentNode)ov.parentNode.removeChild(ov); resolve(a); };
+    const ov=document.createElement('div');
+    ov.style.cssText='position:fixed;inset:0;background:rgba(10,20,14,.5);z-index:2147483000;display:flex;flex-direction:column;justify-content:flex-end';
+    ov.innerHTML=`<div id="meShipSheet" style="background:#fff;border-radius:18px 18px 0 0;max-height:72vh;overflow:auto;padding:18px 16px calc(20px + env(safe-area-inset-bottom));font-family:inherit">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px;color:#16241c">选择收货地址</b><span data-x style="font-size:22px;color:#7e8a84;padding:2px 6px;cursor:pointer">×</span></div>
+      <div id="meShipList" style="margin-top:10px;color:#5b6b60;font-size:13px">正在加载地址簿…</div>
+      <button data-new type="button" style="margin-top:14px;width:100%;padding:12px 0;border:1.5px dashed #15624355;border-radius:12px;background:#f4faf6;color:#156243;font-size:14px;font-weight:700;cursor:pointer">＋ 新增收货地址</button>
+    </div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener('click',e=>{ if(e.target===ov)done(null); });
+    ov.querySelector('[data-x]').onclick=()=>done(null);
+    const paint=(list)=>{
+      const box=ov.querySelector('#meShipList');
+      if(!list.length){ box.innerHTML='<div style="padding:18px 0;text-align:center;color:#7e8a84">还没有收货地址，先新增一个</div>'; return; }
+      box.innerHTML=list.map((a,i)=>`<div data-i="${i}" style="padding:12px;border:1.5px solid #eef1ec;border-radius:12px;margin-bottom:8px;cursor:pointer">
+        <div style="font-size:14px;font-weight:700;color:#16241c">${esc(a.consignee||a.name||'')} · ${esc(a.phone||'')}${(a.isDefault||a.is_default)?'<span style="font-size:10.5px;color:#156243;border:1px solid #15624355;border-radius:99px;padding:1px 7px;margin-left:6px">默认</span>':''}</div>
+        <div style="margin-top:4px;font-size:12.5px;color:#5b6b60;line-height:1.6">${esc(meShipAddrLine(a))}</div>
+      </div>`).join('');
+      box.querySelectorAll('[data-i]').forEach(el=>{ el.onclick=()=>{
+        const a=list[Number(el.dataset.i)];
+        done({consignee:String(a.consignee||a.name||''),phone:String(a.phone||''),line:meShipAddrLine(a)});
+      };});
+    };
+    const reload=async()=>{ try{ const r=await api(`/api/public/users/${USER}/addresses`); paint(Array.isArray(r)?r:((r&&r.items)||[])); }catch(e){ ov.querySelector('#meShipList').innerHTML='<div style="padding:18px 0;text-align:center;color:#7e8a84">地址簿加载失败，请重试</div>'; } };
+    reload();
+    ov.querySelector('[data-new]').onclick=()=>{
+      if(!window.openAddressSheet){toast('地址功能加载失败，请刷新页面重试');return;}
+      window.openAddressSheet({userId:USER,addr:null,onSaved:reload});
+    };
+  });
 }
 
 /* ── 地址 CRUD（2026-11-09：与确认订单页共用 #addrSheet 抽屉） ─────────────

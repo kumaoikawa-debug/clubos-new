@@ -1837,6 +1837,13 @@ function showForm({title='',desc='',fields=[],submitText='提交',validate=null,
     let ctrl;
     if(f.type==='textarea')ctrl=`<textarea id="${id}" name="${f.name}" placeholder="${esc(f.placeholder||'')}">${val}</textarea>`;
     else if(f.type==='select')ctrl=uxChoiceHtml({id:id,name:f.name,value:f.value,options:f.options||[]});
+    else if(f.type==='imagepath'){
+      /* 2026-12-10：图片路径字段（可手填 /static/... 路径，也可本地上传）。
+         上传端点由 f.uploadUrl 指定（平台端传 /api/platform/uploads/image）；
+         不传则回落俱乐部 /biz-section/image。落库只存 URL，不存 base64。
+         取值仍由内部 text input 的 name/id 承接，提交收集逻辑零改动。 */
+      ctrl=`<div style="display:flex;gap:8px;align-items:center"><input id="${id}" name="${f.name}" type="text" value="${val}" placeholder="${esc(f.placeholder||'')}" autocomplete="off" ${f.required?'data-req=1':''}><button type="button" class="btn ghost" style="flex:0 0 auto" data-upload>本地上传</button><input type="file" accept="image/*" style="display:none" data-file></div>`;
+    }
     else ctrl=`<input id="${id}" name="${f.name}" type="${f.type||'text'}" value="${val}" placeholder="${esc(f.placeholder||'')}" ${f.required?'data-req=1':''} ${f.step!==undefined?`step="${f.step}"`:''} ${f.min!==undefined?`min="${f.min}"`:''}>`;
     /* 点选控件里第一个可聚焦元素是按钮，用 <label for> 包它会被 label 的
        激活行为误触发（点标签文字 = 选了第一项）。所以选择类字段的标题改成 div。 */
@@ -1848,6 +1855,27 @@ function showForm({title='',desc='',fields=[],submitText='提交',validate=null,
   return new Promise(resolve=>{
     let done=false;const fin=v=>{if(done)return;done=true;resolve(v)};
     const ov=uxDialog({title,desc,wide,body,onClose:()=>fin(null),initialFocus:'input:not([type=file]),select,textarea',foot:`<button class="btn ghost" type="button" data-cancel>取消</button><button class="btn" type="button" data-submit>${esc(submitText)}</button>`});
+    /* imagepath 本地上传接线（f.uploadUrl 优先，回落俱乐部上传端点） */
+    for(const f of fields){
+      if(f.type!=='imagepath')continue;
+      const text=ov.querySelector('#uxf_'+f.name);if(!text)continue;
+      const wrap=text.closest('div');
+      const upBtn=wrap&&wrap.querySelector('[data-upload]'),upFile=wrap&&wrap.querySelector('[data-file]');
+      if(!upBtn||!upFile)continue;
+      upBtn.onclick=()=>upFile.click();
+      upFile.onchange=async()=>{
+        const picked=upFile.files&&upFile.files[0];if(!picked)return;
+        const fd=new FormData();fd.append('file',picked);
+        upBtn.disabled=true;upBtn.textContent='上传中…';
+        try{
+          const up=f.uploadUrl||('/api/club/'+((typeof CLUB!=='undefined'&&CLUB)?CLUB:'')+'/biz-section/image');
+          const r=await api(up,{method:'POST',body:fd})||{};
+          text.value=String(r.url||r.preview||'');
+          toast('图片已上传');
+        }catch(err){toast((err&&err.message)||'图片上传失败')}
+        upBtn.disabled=false;upBtn.textContent='本地上传';upFile.value='';
+      };
+    }
     const bodyEl=ov.querySelector('.ux-dialog-body')||ov.querySelector('.ux-dialog');
     ov.querySelector('[data-cancel]').onclick=()=>{ov.uxClose();fin(null)};
     ov.querySelector('[data-submit]').onclick=()=>{

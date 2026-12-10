@@ -5006,7 +5006,11 @@ def public_points_mall_redeem(request:Request,club_id:int,item_id:int,payload:di
     user_id=public_user_id(request,payload.get('userId'))
     with conn() as c:
         try:
-            result=points_mall_engine.redeem(c,club_id=club_id,item_id=item_id,user_id=user_id)
+            # 2026-12-10 实物邮寄：goods 类必须带收货地址（引擎校验），随兑换快照落库
+            result=points_mall_engine.redeem(c,club_id=club_id,item_id=item_id,user_id=user_id,
+                                             ship_name=payload.get('shipName'),
+                                             ship_phone=payload.get('shipPhone'),
+                                             ship_address=payload.get('shipAddress'))
         except LookupError as e: raise HTTPException(404,str(e))
         except OverflowError as e: raise HTTPException(409,str(e))
         except ValueError as e: raise HTTPException(409,str(e))
@@ -11969,7 +11973,10 @@ def public_gear_mall_redeem(item_id:int,payload:dict=Body(...)):
         # 不让 FK IntegrityError 冒成 500。
         if not c.execute('SELECT 1 FROM users WHERE id=?',(user_id,)).fetchone():
             raise HTTPException(404,'用户不存在')
-        try: r=gear_mall_engine.redeem(c,item_id=item_id,user_id=user_id)
+        try: r=gear_mall_engine.redeem(c,item_id=item_id,user_id=user_id,
+                                       ship_name=payload.get('shipName'),
+                                       ship_phone=payload.get('shipPhone'),
+                                       ship_address=payload.get('shipAddress'))
         except LookupError as e: raise HTTPException(404,str(e))
         except OverflowError as e: raise HTTPException(409,str(e))
         except ValueError as e: raise HTTPException(409,str(e))

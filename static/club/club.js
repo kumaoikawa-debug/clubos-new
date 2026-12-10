@@ -1920,10 +1920,35 @@ async function loadMembers(){skel('#tierList',3);
   renderCampaignGrantLog(grantLog);
   $('#mallItemList').innerHTML=(mall||[]).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.title)} <span class="tag">${esc(x.typeName||x.item_type)}</span>${x.status!=='active'?' <span class="tag orange">已下架</span>':''}</div><div class="list-row__sub">${x.points_cost} 活动积分 · 库存 ${x.stock==null?'不限':x.stock}${x.item_type==='coupon'&&x.refTitle?` · 关联券「${esc(x.refTitle)}」`:''}${x.description?` · ${esc(x.description)}`:''}</div></div><div class="list-row__end"><button class="btn ghost" onclick="editMallItem(${x.id})">编辑</button><button class="btn ghost" onclick="delMallItem(${x.id})">删除</button></div></div>`).join('')||'<div class="empty">还没有兑换商品，点「＋ 兑换商品」上架</div>';
   $('#memberOrderList').innerHTML=(orders||[]).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.user_name||'用户')} · 「${esc(x.tier_name)}」会员卡 <span class="tag">${money(x.amount)}</span></div><div class="list-row__sub">有效期 ${esc((x.valid_from||'').slice(0,10))} 至 ${esc((x.valid_to||'').slice(0,10))} · ${x.months} 个月 · 订单 #${x.id}</div></div></div>`).join('')||'<div class="empty">还没有购买记录（开通「购买会员」并为等级设置购买开通后，顾客即可在 C 端购买）</div>';
-  $('#clubBenefitRedemptions').innerHTML=reds.map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.user_name)} · ${esc(x.title)}</div><div class="list-row__sub">${x.points_spent?`${x.points_spent} 活动积分 · `:''}${x.funding_owner==='CLUB'?'俱乐部承担':'平台承担'} · ${esc(x.voucher_code||'')}${x.gift_note?` · ${esc(x.gift_note)}`:''}</div></div></div>`).join('')
-    +(mallReds||[]).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.user_name||'顾客')} · 积分商城「${esc(x.item_title)}」<span class="tag">${x.status==='verified'?'已核销':'待核销'}</span></div><div class="list-row__sub">${x.points_spent} 活动积分 · ${esc(String(x.created_at||'').slice(0,10))} · 核销码 <b>${esc(x.code||'')}</b>${x.verified_at?` · 核销于 ${esc(String(x.verified_at).slice(0,16))}`:''}</div></div></div>`).join('')
-    ||'<div class="empty">暂无兑换记录</div>';
+  /* 2026-12-10 兑换记录表格化：福利券 + 积分商城合并成一张表，点「详情」看完整信息
+     （积分商城实物单含顾客预留的收货地址，据此邮寄） */
+  window._clubReds=reds||[]; window._clubMallReds=mallReds||[];
+  $('#clubBenefitRedemptions').innerHTML=(reds.length+mallReds.length)?`<div class="plat-tablewrap"><table class="table"><thead><tr><th>时间</th><th>顾客</th><th>内容</th><th>类型</th><th>积分</th><th>状态</th><th>操作</th></tr></thead><tbody>${
+    (mallReds||[]).map(x=>`<tr><td>${esc(String(x.created_at||'').slice(0,10))}</td><td>${esc(x.user_name||'顾客')}</td><td>${esc(x.item_title)}</td><td><span class="tag">${esc(({coupon:'优惠券',activity:'活动',service:'服务',goods:'实物'}[x.item_type])||x.item_type)}</span></td><td>${x.points_spent||0}</td><td>${x.status==='verified'?'<span class="tag info">已核销</span>':'<span class="tag orange">待核销</span>'}</td><td><button class="btn ghost sm" onclick="viewClubMallRed(${x.id})">详情</button></td></tr>`).join('')
+    +(reds||[]).map(x=>`<tr><td>${esc(String(x.created_at||'').slice(0,10))}</td><td>${esc(x.user_name||'用户')}</td><td>${esc(x.title)}</td><td><span class="tag">福利券</span></td><td>${x.points_spent||0}</td><td>${x.status==='used'?'<span class="tag info">已使用</span>':'<span class="tag">待使用</span>'}</td><td><button class="btn ghost sm" onclick="viewClubBenefitRed(${x.id})">详情</button></td></tr>`).join('')
+  }</tbody></table></div>`:'<div class="empty">暂无兑换记录</div>';
   }catch(e){loaderError('#tierList',e,'客户与会员加载失败')}
+}
+/* 兑换详情弹窗（2026-12-10）：积分商城单含收货地址（实物邮寄）；福利券单含券码与承担方 */
+function viewClubMallRed(id){
+  const x=(window._clubMallReds||[]).find(r=>Number(r.id)===Number(id));
+  if(!x){uxDialog({title:'读取失败',body:'<div class="sub">请刷新页面后重试</div>'});return}
+  const ship=(x.ship_address||'')?`<div class="ux-field"><div class="ux-field__t">收货地址（实物邮寄）</div><div style="padding:10px 12px;border:1.5px solid #15624333;border-radius:10px;background:#f4faf6;line-height:1.7"><b>${esc(x.ship_name||'')}</b> · ${esc(x.ship_phone||'')}<br>${esc(x.ship_address||'')}</div></div>`:'';
+  uxDialog({title:'兑换详情 · '+(x.item_title||''),wide:true,body:`
+    <div class="ux-field"><div class="ux-field__t">核销码</div><div style="font-size:20px;font-weight:800;letter-spacing:1px">${esc(x.code||'—')}</div></div>
+    <div class="ux-field"><div class="ux-field__t">状态</div><div>${x.status==='verified'?`已核销（${esc(String(x.verified_at||'').slice(0,16))}${x.verified_by?` · ${esc(x.verified_by)}`:''}）`:'待核销'}</div></div>
+    <div class="ux-field"><div class="ux-field__t">顾客</div><div>${esc(x.user_name||'顾客')}${x.user_phone?` · ${esc(x.user_phone)}`:''}（用户 #${x.user_id}）</div></div>
+    <div class="ux-field"><div class="ux-field__t">兑换信息</div><div>${esc(({coupon:'优惠券',activity:'活动',service:'服务',goods:'实物'}[x.item_type])||x.item_type)} · ${x.points_spent||0} 活动积分 · 兑换于 ${esc(String(x.created_at||'').slice(0,19))}</div></div>
+    ${ship}`});
+}
+function viewClubBenefitRed(id){
+  const x=(window._clubReds||[]).find(r=>Number(r.id)===Number(id));
+  if(!x){uxDialog({title:'读取失败',body:'<div class="sub">请刷新页面后重试</div>'});return}
+  uxDialog({title:'兑换详情 · '+(x.title||'福利券'),wide:true,body:`
+    <div class="ux-field"><div class="ux-field__t">券码</div><div style="font-size:18px;font-weight:800;letter-spacing:1px">${esc(x.voucher_code||'—')}</div></div>
+    <div class="ux-field"><div class="ux-field__t">状态</div><div>${x.status==='used'?`已使用（${esc(String(x.used_at||'').slice(0,16))}）`:'待使用'}</div></div>
+    <div class="ux-field"><div class="ux-field__t">顾客</div><div>${esc(x.user_name||'用户')}（用户 #${x.user_id}）</div></div>
+    <div class="ux-field"><div class="ux-field__t">兑换信息</div><div>${x.points_spent?`${x.points_spent} 活动积分 · `:''}${x.funding_owner==='CLUB'?'俱乐部承担':'平台承担'}${x.gift_note?` · ${esc(x.gift_note)}`:''} · 兑换于 ${esc(String(x.created_at||'').slice(0,19))}</div></div>`});
 }
 /* ── 营销活动（P5/P6 营销引擎：立减 / 限时 / 买赠 / 邀请，成交自动生效与发放，幂等留痕）── */
 function discountRuleText(r){
