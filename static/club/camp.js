@@ -713,7 +713,7 @@ function _detailPayload(ov){
 
 /* ===================== 营地 v4.2 #813：素材工作台（本地上传 ≤5 + 手动裁剪 / 自动适配 + AI 图文详情）
    四类对象（营地档案 / 营位 / 装备租赁 / 小站商品）完全共用；新建态不再是一句锁定提示，
-   而是可见可操作的完整表单：先选图裁剪、写说明，保存基础信息后照片自动上传。
+   而是可见可操作的完整表单：先选图裁剪、写说明，保存所有后照片自动上传。
    =============================================================================== */
 let CAMP_MWB_QUEUE=[];                       // 新建态待上传：[{qid,file,url,params}]
 let CAMP_MWB_SEQ=1;
@@ -839,7 +839,7 @@ async function _campRenderMwb(kind,id){
      比例与版式模板改直接点选（#830），不再用原生下拉。 */
   const ratioChips=uxChoiceHtml({id:'caMwbRatio',name:'caMwbRatio',value:'4:3',
     options:[{value:'4:3',label:'4:3'},{value:'1:1',label:'1:1'},{value:'16:9',label:'16:9'}],row:true});
-  box.innerHTML=`${pending?`<div class="ca-mwb__pending">新建对象也能直接选照片、手动裁剪并填写详情说明：点底部「保存基础信息」后，照片会自动上传、可用 AI 一键生成图文详情，无需二次打开。</div>`:''}
+  box.innerHTML=`${pending?`<div class="ca-mwb__pending">新建对象也能直接选照片、手动裁剪并填写详情说明：点底部「保存所有」后，照片会自动上传、可用 AI 一键生成图文详情，无需二次打开。</div>`:''}
     <div class="ca-mwb__bar">
       <label class="ca-mwb__drop${full?' is-full':''}" title="点击选择本地图片，可一次多选">
         ${full?'<span class="ca-mwb__dropplus" aria-hidden="true">✓</span><span class="ca-mwb__droptitle">已达上限</span>'
@@ -862,8 +862,7 @@ async function _campRenderMwb(kind,id){
     <div class="ca-rt">
       <div class="ca-rt__head"><div>
         <div class="ca-rt__title">图文详情</div>
-        <div class="ca-rt__sub">${CAMP_MWB_AI_ACCESS?'AI 订阅：上传资料自动排版，也可手动编辑':''}</div></div>
-        <button type="button" class="ca-btn sm" onclick="caRtSave()">保存图文详情</button></div>
+        <div class="ca-rt__sub">${CAMP_MWB_AI_ACCESS?'AI 订阅：上传资料自动排版，也可手动编辑':''} · 编辑内容随底部「保存所有」一起提交，无需单独保存</div></div></div>
       ${CAMP_MWB_AI_ACCESS?`<div class="ca-rt__tabs">
         <button type="button" class="ca-rt__tab ${CAMP_MWB_MODE==='ai'?'on':''}" onclick="caRtMode('ai')">✦ AI 智能排版</button>
         <button type="button" class="ca-rt__tab ${CAMP_MWB_MODE==='manual'?'on':''}" onclick="caRtMode('manual')">✎ 手动编辑</button>
@@ -955,7 +954,7 @@ async function _mwbPick(autoMode){
   f.value='';
   await _campRenderMwb(kind,id);
   if(done)toast(done>1?`已上传 ${done} 张`:'已上传');
-  if(queued)toast(`已选 ${queued} 张照片，保存基础信息后自动上传`);
+  if(queued)toast(`已选 ${queued} 张照片，保存所有后自动上传`);
   if(drop)toast(`${drop} 张超出上限未上传（每对象最多 ${max} 张）`);
 }
 window.caMwbUpload=function(){return _mwbPick(false);};
@@ -963,7 +962,7 @@ window.caMwbUploadAuto=function(){return _mwbPick(true);};
 window.caMwbCrop=async function(assetId){
   const box=document.getElementById('caMwb'); if(!box)return;
   const kind=box.getAttribute('data-kind'), id=Number(box.getAttribute('data-id'))||0;
-  if(!id||typeof window.campCropOpen!=='function'){toast('请先保存基础信息');return;}
+  if(!id||typeof window.campCropOpen!=='function'){toast('请先保存所有');return;}
   let a=null;
   try{const l=await api(`/api/club/${CLUB}/camp-media-list?target_kind=${encodeURIComponent(kind)}&target_id=${id}`,{cache:'no-store'});a=(l.items||[]).find(x=>String(x.id)===String(assetId));}catch(e){}
   if(!a){toast('素材不存在');return;}
@@ -981,7 +980,7 @@ window.caMwbCrop=async function(assetId){
 window.caMwbAutoAll=async function(){
   const box=document.getElementById('caMwb'); if(!box)return;
   const kind=box.getAttribute('data-kind'), id=Number(box.getAttribute('data-id'))||0;
-  if(!id){toast('请先保存基础信息');return;}
+  if(!id){toast('请先保存所有');return;}
   let arr=[];
   try{const l=await api(`/api/club/${CLUB}/camp-media-list?target_kind=${encodeURIComponent(kind)}&target_id=${id}`,{cache:'no-store'});arr=l.items||[];}catch(e){}
   if(!arr.length){toast('还没有照片');return;}
@@ -1090,7 +1089,7 @@ window.caRtSave=async function(silent){
   _mwbCaptureDraft();
   const box=document.getElementById('caMwb');if(!box)return false;
   const kind=box.getAttribute('data-kind'),id=Number(box.getAttribute('data-id'))||0;
-  if(!id){if(!silent)toast('请先保存基础信息，详情会自动写入');return false;}
+  if(!id){if(!silent)toast('请先保存所有，详情会自动写入');return false;}
   const detail=_caRtDetail();
   if(!detail||!detail.detailHtml){if(!silent)toast('请先填写图文详情');return false;}
   try{
@@ -1110,7 +1109,7 @@ window.caRtAiGenerate=async function(){
   if(!CAMP_MWB_AI_ACCESS){toast('当前是普通订阅，升级到带 AI 的套餐后可使用');return;}
   const box=document.getElementById('caMwb');if(!box)return;
   const kind=box.getAttribute('data-kind'),id=Number(box.getAttribute('data-id'));
-  if(!id){toast('请先保存基础信息再生成详情');return;}
+  if(!id){toast('请先保存所有再生成详情');return;}
   const c=document.getElementById('caRtCanvas');
   /* 素材来源：AI 模式专属「文字要点」框优先；没填则回落编辑框现有文字（兼容旧习惯）。 */
   const brief=document.getElementById('caRtBrief');
@@ -1162,7 +1161,7 @@ async function _campSaveBasic({kind,idRef,ov,apiPath,build,after}){
     if(CAMP_MWB_QUEUE.length){
       const allOk=await _campFlushQueue(kind,idRef.v);
       /* 2026-11-16：照片上传有失败时留在编辑弹窗内 —— 失败照片仍显示在队列区，
-         用户点掉提示即可点「保存基础信息」重试。此前失败也自动关弹窗，
+         用户点掉提示即可点「保存所有」重试。此前失败也自动关弹窗，
          提示却说「可点保存重试」，弹窗一关就成了空话，只能从头再来。 */
       if(allOk===false){
         if(btn){btn.disabled=false;btn.textContent=btn.dataset.origLabel||'保存';}
@@ -1170,7 +1169,7 @@ async function _campSaveBasic({kind,idRef,ov,apiPath,build,after}){
       }
     }
     if(after) await after(idRef.v);
-    /* 富文本详情：新建态先写详情、点保存基础信息拿到 id 后自动落盘，无需二次打开弹窗。 */
+    /* 富文本详情：新建态先写详情、点保存所有拿到 id 后自动落盘，无需二次打开弹窗。 */
     if(CAMP_MWB_DRAFT.dirty||CAMP_MWB_DRAFT.detailHtml){
       await window.caRtSave(true);
     }
@@ -1228,7 +1227,7 @@ window.editCamp=function(id){
     build:ov=>({name:_fv(ov,'name'),contactPhone:_fv(ov,'contactPhone'),address:_fv(ov,'address'),
       geoLat:_fn(ov,'geoLat'),geoLng:_fn(ov,'geoLng'),status:_fv(ov,'status')||'active'}),
     after:cur=>_campRenderMwb('profile',cur)
-  }),'保存基础信息');
+  }),'保存所有');
   _campRenderMwb('profile',id||0);
 };
 
@@ -1498,7 +1497,7 @@ window.editPitch=function(id){
       unitCodes:String((document.getElementById('caUnitCodes')||{}).value||'').split(/\n+/).map(s=>s.trim()).filter(Boolean),
       ..._benefitBuild(ov)}),
     after:cur=>_campRenderMwb('pitch',cur)
-  }),'保存基础信息');
+  }),'保存所有');
   _campRenderMwb('pitch',id||0);
   caUnitHint();
 };
@@ -1685,7 +1684,7 @@ window.editRental=function(id){
       availableQty:Math.max(0,Number(_fv(ov,'availableQty')||0)),status:_fv(ov,'status')||'active',
       ..._benefitBuild(ov)}),
     after:cur=>_campRenderMwb('rental',cur)
-  }),'保存基础信息');
+  }),'保存所有');
   _renderRentalPlans();
   _campRenderMwb('rental',id||0);
 };
@@ -1731,7 +1730,7 @@ window.editStore=function(id){
       category:_fv(ov,'category'),status:_fv(ov,'status')||'active',
       ..._benefitBuild(ov)}),
     after:cur=>_campRenderMwb('store',cur)
-  }),'保存基础信息');
+  }),'保存所有');
   _campRenderMwb('store',id||0);
 };
 window.saveStore=function(){};

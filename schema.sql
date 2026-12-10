@@ -2907,3 +2907,41 @@ CREATE TABLE IF NOT EXISTS club_order_admin_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_order_admin_logs_order ON club_order_admin_logs(club_id, order_kind, order_id, id DESC);
 
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 装备积分兑换商城（2026-12-10）：由总平台统一经营管理，C 端用「装备积分」兑换。
+-- 与俱乐部活动积分商城（points_mall_*）同构，但无 club_id —— 平台是唯一经营者，
+-- 商品全局一份，兑换扣 gear_point_accounts.balance 并写 gear_point_ledger。
+-- 注意：商城兑换是固定积分标价，不受 gear_points_redeem_rate 与抵用总开关影响
+--（口径见 ACTIVITY_POINTS_POLICY.md「积分商城 points_cost 是固定积分标价」）。
+CREATE TABLE IF NOT EXISTS gear_mall_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_type TEXT NOT NULL DEFAULT 'goods',     -- goods=实物 / service=服务
+  title TEXT NOT NULL,
+  description TEXT,
+  image_url TEXT,
+  gear_points_cost INTEGER NOT NULL DEFAULT 0, -- 所需装备积分
+  stock INTEGER,                               -- NULL = 不限库存
+  status TEXT NOT NULL DEFAULT 'active',
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_gear_mall_items_status ON gear_mall_items(status,sort);
+
+CREATE TABLE IF NOT EXISTS gear_mall_redemptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id INTEGER NOT NULL,
+  item_title TEXT NOT NULL,
+  item_type TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  points_spent INTEGER NOT NULL DEFAULT 0,
+  code TEXT UNIQUE,                            -- 核销码（GM- 开头）
+  status TEXT NOT NULL DEFAULT 'issued',       -- issued=待核销 / verified=已核销
+  verified_at TEXT,
+  verified_by TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(item_id) REFERENCES gear_mall_items(id),
+  FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_gear_mall_redemptions_user ON gear_mall_redemptions(user_id,created_at DESC);

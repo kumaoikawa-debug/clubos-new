@@ -317,7 +317,7 @@ window.loadOrders=loadOrders;
 /* ── 二级页栈 ─────────────────────────────────────────────────────────── */
 const meStack=[];
 const SUB_ME={};
-const SUB_ME_TITLE={myregs:'我的订单',member:'会员权益',address:'收货地址',coupons:'优惠券',orders:'商城订单',aftersale:'售后 / 退款',service:'联系我们',about:'关于俱乐部',membercard:'会员信息',pointsmall:'积分商城',pointlogs:'积分明细',gearpointlogs:'装备积分明细',invite:'邀请好友',inquiries:'我的咨询'};
+const SUB_ME_TITLE={myregs:'我的订单',member:'会员权益',address:'收货地址',coupons:'优惠券',orders:'商城订单',aftersale:'售后 / 退款',service:'联系我们',about:'关于俱乐部',membercard:'会员信息',pointsmall:'积分商城',pointlogs:'积分明细',gearpointlogs:'装备积分明细',gearmall:'装备积分商城',invite:'邀请好友',inquiries:'我的咨询'};
 const SUB_ME_AFTER={};
 function meStackOpen(){return meStack.length>0;}
 function meEnsureStack(){
@@ -1509,7 +1509,7 @@ SUB_ME.membercard=function(){
         <div class="me-mc__up">${esc(meUpTip())}</div>
         <div class="me-mc__rows">
           <div class="me-info__row" role="button" tabindex="0" onclick="pushMe('pointlogs')" style="cursor:pointer"><span>可用积分明细 ›</span><b>${w.clubPoints??0}</b></div>
-          <div class="me-info__row" role="button" tabindex="0" onclick="pushMe('gearpointlogs')" style="cursor:pointer"><span>装备积分明细 ›</span><b>${w.gearPoints??0}</b></div>
+          <div class="me-info__row" role="button" tabindex="0" onclick="pushMe('gearmall')" style="cursor:pointer"><span>装备积分商城 ›</span><b>${w.gearPoints??0}</b></div>
           <div class="me-info__row"><span>已参加活动</span><b>${w.activityCount||0} 场</b></div>
           ${(()=>{const p=mePurchase();return (p.activePurchase)?`<div class="me-info__row"><span>购买会员有效期至</span><b>${esc(String(p.activePurchase.valid_to||'').slice(0,10))}</b></div>`:''})()}
         </div>
@@ -1548,6 +1548,90 @@ SUB_ME_AFTER.membercard=function(){ drawMeQr('meMcQr', location.origin+'/web?clu
    顾客用活动积分兑换：优惠券（兑换即进券包）/ 活动 / 服务 / 实物（生成核销码）。
    下单可获得积分、下单可用积分抵扣 —— 兑换是积分的第三个出口。 */
 window._mallFilter='all';
+
+/* ── 装备积分商城（2026-12-10，总平台经营管理）────────────────────────────
+   与俱乐部活动积分商城（SUB_ME.pointsmall）同一视觉语言（pm-head / pm-grid /
+   pm-card），数据走平台全局 /api/public/gear-mall；兑换扣装备积分、生成 GM-
+   核销码。商城兑换是固定积分标价，不受装备抵用总开关与兑换比例影响。 */
+SUB_ME.gearmall=function(){
+  return `<div id="meGearMallBody"><div class="me-empty">正在加载装备积分商城…</div></div>`;
+};
+SUB_ME_AFTER.gearmall=async function(){
+  const box=document.getElementById('meGearMallBody'); if(!box)return;
+  try{
+    const d=await api(`/api/public/gear-mall?user_id=${USER}`);
+    window._gearMallData=d; window._gearMallFilter='all';
+    box.innerHTML=meGearMallPaint(d);
+  }catch(e){ box.innerHTML=empty('装备积分商城加载失败',(e&&e.message)||'请稍后再试'); }
+};
+function meGearMallType(t){ return ({goods:'实物',service:'服务'}[t]||t); }
+function meGearArtHtml(x){
+  const pts=Number(x.gear_points_cost||0);
+  return `<div class="pm-card__art">
+      <span class="pm-card__art-kicker">远拓户外 · 装备积分兑换</span>
+      <div class="pm-card__art-main"><b>${esc(String(pts))}</b><em>积分</em></div>
+      <span class="pm-card__art-pill">${esc(String(x.description||'装备积分 · 到店领取'))}</span>
+      <span class="pm-card__art-foot">${esc(meGearMallType(x.item_type))}</span>
+    </div>`;
+}
+function meGearMallPaint(d){
+  const items=(d.items||[]);
+  const mine=(d.redemptions||[]);
+  const bal=Number(d.balance||0);
+  const filters=[['all','全部'],['goods','实物'],['service','服务']];
+  const shown=items.filter(x=>window._gearMallFilter==='all'||x.item_type===window._gearMallFilter);
+  const head=`<div class="pm-head">
+      <div class="pm-head__row">
+        <div class="pm-head__left"><span class="pm-head__label">我的装备积分</span><div class="pm-head__num">${bal}</div></div>
+        <button class="pm-head__detail" type="button" onclick="pushMe('gearpointlogs')">积分明细<i>›</i></button>
+      </div>
+      <div class="pm-head__hint">装备积分由总平台补贴与统一管理 · 兑换商品由平台上架</div>
+      <div class="pm-head__line"></div>
+      <button class="pm-head__rec" type="button" onclick="meGearMallGoRecords()">兑换记录<i>›</i></button>
+    </div>`;
+  const tabs=`<div class="pm-tabs">${filters.map(([k,t])=>`<button type="button" class="pm-tabs__t${window._gearMallFilter===k?' on':''}" onclick="meGearMallFilter('${k}')">${t}</button>`).join('')}</div>`;
+  const grid=shown.length?`<div class="pm-grid">`+shown.map(x=>{
+    const off=x.stock!=null&&Number(x.stock)<=0;
+    const can=bal>=Number(x.gear_points_cost||0)&&!off;
+    const iu=String(x.image_url||'').trim();
+    const src=iu?(window.wImgSrc?window.wImgSrc(iu):iu):'';
+    const ph=String(window.WIMG_PLACEHOLDER||'gear-placeholder.svg');
+    const img=(src&&src.indexOf(ph)<0)?`<img class="pm-card__img" src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">`:'';
+    return `<article class="pm-card">
+      <div class="pm-card__media">${meGearArtHtml(x)}${img}</div>
+      <div class="pm-card__body">
+        <div class="pm-card__title">${esc(x.title)}</div>
+        <div class="pm-card__meta"><span class="pm-card__tag">${meGearMallType(x.item_type)}</span>${x.stock!=null?`<span class="pm-card__stock">剩 ${Number(x.stock)}</span>`:''}</div>
+        ${x.description?`<div class="pm-card__desc">${esc(x.description)}</div>`:''}
+        <div class="pm-card__foot">
+          <span class="pm-card__pts"><b>${Number(x.gear_points_cost||0)}</b> 装备积分</span>
+          ${off?'<span class="pm-card__off">已兑完</span>':`<button class="pm-card__btn" type="button" ${can?'':'disabled'} onclick="meRedeemGearMall(${Number(x.id)},'${esc(x.title)}',${Number(x.gear_points_cost||0)})">兑换</button>`}
+        </div>
+      </div>
+    </article>`;
+  }).join('')+`</div>`:empty('该分类暂无可兑换商品','换一个分类看看');
+  const recBody=mine.length?mine.map(r=>`<div class="me-mall__rec">
+      <div class="me-mall__rec__hd"><b>${esc(r.item_title)}</b>${meBadge(r.status==='verified'?'已核销':'待核销',r.status==='verified'?'ok':'warn')}</div>
+      <div class="me-mall__rec__sub">${meGearMallType(r.item_type)} · ${r.points_spent} 装备积分 · ${esc(String(r.created_at||'').slice(0,10))}${r.code?` · 核销码 <b>${esc(r.code)}</b>`:''}</div>
+    </div>`).join(''):'<div class="pm-rec__none">还没有兑换记录，挑一件喜欢的换吧</div>';
+  const records=`<div class="pm-rec" id="pmGearRecords"><div class="me-sec-t">我的兑换</div>${recBody}</div>`;
+  return head+tabs+grid+records;
+}
+function meGearMallFilter(k){ window._gearMallFilter=k; const box=document.getElementById('meGearMallBody'); if(box&&window._gearMallData)box.innerHTML=meGearMallPaint(window._gearMallData); }
+function meGearMallGoRecords(){ const e=document.getElementById('pmGearRecords'); if(e&&e.scrollIntoView)e.scrollIntoView({behavior:'smooth',block:'start'}); }
+async function meRedeemGearMall(id,title,points){
+  if(!(await showConfirm({title:'确认兑换',message:`用 ${points} 装备积分兑换「${title}」？积分一旦兑换不可退回。`})))return;
+  try{
+    const r=await api(`/api/public/gear-mall/${id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:USER})});
+    if(r&&r.code) showAlert({title:'兑换成功',message:`核销码：${r.code}\n请凭核销码到店使用，也可在「我的兑换」中随时查看。`});
+    else toast('兑换成功');
+    ME.ts=0; await meLoadAll(true);
+    const box=document.getElementById('meGearMallBody');
+    if(box){ const d=await api(`/api/public/gear-mall?user_id=${USER}`); window._gearMallData=d; box.innerHTML=meGearMallPaint(d); }
+    mePaintHome();
+  }catch(e){ toast((e&&e.message)||e); }
+}
+
 SUB_ME.pointsmall=function(){
   return `<div id="meMallBody"><div class="me-empty">正在加载积分商城…</div></div>`;
 };
@@ -1737,7 +1821,7 @@ window.pushMe=pushMe; window.popMe=popMe; window.meSetTab=meSetTab;
 window.meAddAddr=meAddAddr; window.meEditAddr=meEditAddr; window.meDelAddr=meDelAddr; window.meDefaultAddr=meDefaultAddr;
 window.meLogout=meLogout;
 /* 积分商城 / 购买会员 / 拉新邀请（inline onclick 引用，必须挂 window —— me.js 整体是 IIFE，裸 function 不上 window） */
-window.meBuyTier=meBuyTier; window.meRedeemMall=meRedeemMall; window.meMallFilter=meMallFilter; window.meMallGoRecords=meMallGoRecords;
+window.meBuyTier=meBuyTier; window.meRedeemMall=meRedeemMall; window.meMallFilter=meMallFilter; window.meMallGoRecords=meMallGoRecords; window.meGearMallFilter=meGearMallFilter; window.meGearMallGoRecords=meGearMallGoRecords; window.meRedeemGearMall=meRedeemGearMall;
 window.meClaimByCode=meClaimByCode; window.meFillInviteCode=meFillInviteCode;
 /* BUG-CUX-001（2026-11-08）：下面 4 个函数被模板字符串的 inline onclick 调用，
    me.js 整体是 IIFE，裸 function 不会挂到 window —— 漏导出会让「签到码放大 /

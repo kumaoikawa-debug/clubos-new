@@ -1,4 +1,4 @@
-navInit();window.onView=v=>{if(v==='staff')loadPlatformStaff();if(v==='clubs')loadClubs();if(v==='ai-config')loadAiProviders();if(v==='ppoints')loadPointPolicy();if(v==='pbenefits'){try{loadPlatformCoupons()}catch(e){}}if(v==='products'){loadProducts();loadVisibilityRequests()}if(v==='warehouse')loadWarehouse();if(v==='costbom')loadCostBom();if(v==='orders')loadOrders();if(v==='aftersales')loadAfterSales();if(v==='commissions')loadCommissions();if(v==='pksettle')loadPeaktraceSettlement();if(v==='supp-po'||v==='supp-move'||v==='supp-return')loadSupplyChain();if(v==='an-pending'||v==='an-health'||v==='an-biz'){loadAnalytics();loadPendingListing()}if(v==='fin-settle'||v==='fin-profit')loadFinance();if(v==='credits-acct'||v==='credits-plans'||v==='credits-topup')loadCredits()};
+navInit();window.onView=v=>{if(v==='staff')loadPlatformStaff();if(v==='clubs')loadClubs();if(v==='ai-config')loadAiProviders();if(v==='ppoints'){loadPointPolicy();loadGearMallAdmin();}if(v==='pbenefits'){try{loadPlatformCoupons()}catch(e){}}if(v==='products'){loadProducts();loadVisibilityRequests()}if(v==='warehouse')loadWarehouse();if(v==='costbom')loadCostBom();if(v==='orders')loadOrders();if(v==='aftersales')loadAfterSales();if(v==='commissions')loadCommissions();if(v==='pksettle')loadPeaktraceSettlement();if(v==='supp-po'||v==='supp-move'||v==='supp-return')loadSupplyChain();if(v==='an-pending'||v==='an-health'||v==='an-biz'){loadAnalytics();loadPendingListing()}if(v==='fin-settle'||v==='fin-profit')loadFinance();if(v==='credits-acct'||v==='credits-plans'||v==='credits-topup')loadCredits()};
 /* logo 裂图兜底用事件委托绑一次（俱乐部表整块重渲染，逐个绑 onerror 会漏）。 */
 document.addEventListener('error',platLogoFallback,true);
 async function dash(){let d=await api('/api/platform/dashboard'),ai=d.aiBilling||{};$('#pMetrics').innerHTML=[['入驻俱乐部',d.clubs],['活跃俱乐部',d.activeClubs],['本月积分收入',money(ai.cashRevenueCny||0)],['装备GMV',money(d.gearGMV)]].map(x=>`<div class="stat-tile"><div class="k">${x[0]}</div><div class="v">${x[1]}</div></div>`).join('');loadPlatformAttention()}
@@ -267,6 +267,71 @@ async function setClubGearPercent(clubId,current,planPercent){
   loadPointPolicy();
 }
 async function resetClubGearPercent(clubId){await api(`/api/platform/points-policy/clubs/${clubId}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({clearOverride:true})});toast('已恢复为套餐默认比例');loadPointPolicy()}
+
+/* ── 装备积分兑换比例 + 装备积分商城（2026-12-10，总平台经营管理）─────────────
+   比例 gear_points_redeem_rate = 「X 装备积分 = ¥1」，平台全局一份；
+   商城兑换是固定积分标价，不受该比例与抵用总开关影响（口径见 ACTIVITY_POINTS_POLICY.md）。 */
+async function loadGearMallAdmin(){
+  const rateBox=$('#gearRateBox'),listBox=$('#gearMallItemList'),redBox=$('#gearMallRedemptions');
+  if(!rateBox)return;
+  try{
+    const [rate,mall,reds]=await Promise.all([
+      api('/api/platform/gear-points-rate').catch(()=>({rate:100})),
+      api('/api/platform/gear-mall').catch(()=>[]),
+      api('/api/platform/gear-mall/redemptions').catch(()=>[])
+    ]);
+    const r=Math.max(1,Number((rate&&rate.rate)||100));
+    rateBox.innerHTML=`<div class="sub" style="margin-bottom:10px">当前比例：<strong>${r} 装备积分 = ¥1</strong>（100 积分 = ¥1 为默认）。调整后仅影响后续结算的折现口径。</div><button class="btn secondary" onclick="editGearRate(${r})">设置兑换比例</button>`;
+    listBox.innerHTML=(mall||[]).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.title)} <span class="tag">${esc(x.typeName||x.item_type)}</span>${x.status!=='active'?' <span class="tag orange">已下架</span>':''}</div><div class="list-row__sub">${x.gear_points_cost} 装备积分 · 库存 ${x.stock==null?'不限':x.stock}${x.description?` · ${esc(x.description)}`:''}</div></div><div class="list-row__end"><button class="btn ghost" onclick="editGearMallItem(${x.id})">编辑</button><button class="btn ghost" onclick="delGearMallItem(${x.id})">删除</button></div></div>`).join('')||platEmpty('还没有兑换商品，点「＋ 兑换商品」上架','＋ 兑换商品','addGearMallItem()');
+    redBox.innerHTML=(reds||[]).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.user_name||'顾客')} · 装备积分商城「${esc(x.item_title)}」<span class="tag">${x.status==='verified'?'已核销':'待核销'}</span></div><div class="list-row__sub">${x.points_spent} 装备积分 · ${esc(String(x.created_at||'').slice(0,10))} · 核销码 <b>${esc(x.code||'')}</b>${x.verified_at?` · 核销于 ${esc(String(x.verified_at).slice(0,16))}`:''}</div></div></div>`).join('')||'<div class="empty">暂无兑换记录</div>';
+  }catch(e){loaderError('#gearMallItemList',e,'loadGearMallAdmin 加载失败')}
+}
+async function editGearRate(current){
+  const v=await showForm({title:'装备积分兑换比例',desc:'口径：X 装备积分 = ¥1。装备积分是总平台补贴，比例平台全局一份，不随俱乐部或会员等级变化。数字越小，同样积分越值钱；合法范围 1~10000。',submitText:'保存比例',fields:[{name:'rate',label:'X 积分 = ¥1（填写 X）',type:'number',min:1,max:10000,step:1,value:Number(current||100),required:true}]});
+  if(!v||v.rate===undefined||v.rate===null)return;
+  await api('/api/platform/gear-points-rate',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({rate:Number(v.rate)})});
+  toast('装备积分兑换比例已保存');loadGearMallAdmin();
+}
+async function addGearMallItem(){
+  const d=await showForm({title:'上架装备积分兑换商品',desc:'C 端会员用装备积分兑换；实物/服务兑换后生成 GM- 开头的核销码，在本页「核销」履约。',submitText:'上架',fields:[
+    {name:'itemType',label:'兑换类型',type:'select',full:true,required:true,value:'goods',options:[{value:'goods',label:'实物（生成核销码）'},{value:'service',label:'一次服务（生成核销码）'}]},
+    {name:'title',label:'商品名称',required:true,full:true,value:'露营灯兑换'},
+    {name:'gearPointsCost',label:'兑换所需装备积分',type:'number',min:1,step:1,value:1000,required:true},
+    {name:'stock',label:'库存（留空 = 不限）',type:'number',min:0,step:1,value:20},
+    {name:'description',label:'兑换说明',full:true,value:'凭核销码到店领取'}
+  ]});
+  if(!d)return;
+  await api('/api/platform/gear-mall',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({itemType:d.itemType,title:d.title,gearPointsCost:Number(d.gearPointsCost),stock:d.stock===''?null:Number(d.stock),description:d.description})});
+  toast('兑换商品已上架');loadGearMallAdmin();
+}
+async function editGearMallItem(id){
+  let mall=[];try{mall=await api('/api/platform/gear-mall')}catch(e){mall=[]}
+  const r=(mall||[]).find(x=>Number(x.id)===Number(id));
+  if(!r){showAlert({title:'读取失败',message:'请刷新页面后重试'});return}
+  const d=await showForm({title:'编辑兑换商品 · '+(r.title||''),submitText:'保存',fields:[
+    {name:'title',label:'商品名称',required:true,full:true,value:r.title||''},
+    {name:'gearPointsCost',label:'所需装备积分',type:'number',min:1,step:1,value:r.gear_points_cost||1,required:true},
+    {name:'stock',label:'库存（留空 = 不限）',type:'number',min:0,step:1,value:r.stock==null?'':r.stock},
+    {name:'status',label:'状态',type:'select',full:true,value:r.status||'active',options:[{value:'active',label:'上架中'},{value:'inactive',label:'已下架'}]},
+    {name:'description',label:'兑换说明',full:true,value:r.description||''}
+  ]});
+  if(!d)return;
+  await api(`/api/platform/gear-mall/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:d.title,gearPointsCost:Number(d.gearPointsCost),stock:d.stock===''?null:Number(d.stock),status:d.status,description:d.description})});
+  toast('兑换商品已更新');loadGearMallAdmin();
+}
+async function delGearMallItem(id){
+  if(!window.confirm('删除后 C 端装备积分商城立刻不可见；已产生的兑换记录保留。确认删除？'))return;
+  await api(`/api/platform/gear-mall/${id}`,{method:'DELETE'});
+  toast('已删除');loadGearMallAdmin();
+}
+async function verifyGearMallCode(){
+  const d=await showForm({title:'核销装备积分商城兑换码',desc:'顾客出示 GM- 开头的核销码，输入即可核销。',submitText:'核销',fields:[{name:'code',label:'核销码',required:true,full:true,placeholder:'如 GM-1A2B3C4D'}]});
+  if(!d)return;
+  const r=await api('/api/platform/gear-mall/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:d.code})});
+  showAlert({title:'核销成功',message:`「${r.redemption.item_title}」已核销（${r.redemption.points_spent} 装备积分）`});
+  loadGearMallAdmin();
+}
+
 
 /* ── 商品管理中心（2026-10-24 多品牌化）───────────────────────────────────
    维度进字典表：品牌 / 品类是 product_brands / product_categories，商品存外键；

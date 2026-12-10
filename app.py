@@ -290,6 +290,9 @@ membership_engine.on_upgrade=benefit_engine.process_tier_rewards
 # 积分商城（2026-10-26）：俱乐部用活动积分上架优惠券/活动/服务/实物兑换。
 from clubos_domain.points_mall import PointsMallEngine
 points_mall_engine=PointsMallEngine(benefit_engine)
+# 装备积分兑换商城（2026-12-10）：总平台经营管理，C 端用装备积分兑换实物/服务。
+from clubos_domain.gear_points_mall import GearPointsMallEngine
+gear_mall_engine=GearPointsMallEngine()
 participant_service=ParticipantService()
 order_ops_service=order_ops.OrderOpsService()
 execution_service=ActivityExecutionService()
@@ -11884,6 +11887,93 @@ def update_platform_club_gear_points_policy(club_id:int,payload:dict=Body(...)):
             )
         except ValueError as e:
             raise HTTPException(400,str(e))
+
+# ── 装备积分兑换比例（2026-12-10）────────────────────────────────────────────
+# gear_points_redeem_rate = 「X 积分 = ¥1」。装备积分是总平台补贴，比例是平台全局
+# 一份（不随俱乐部/等级变化，口径见 ACTIVITY_POINTS_POLICY.md 优先级说明）。
+# 只影响「装备积分折现金」的展示与结算口径；积分商城的兑换标价是固定积分，不按此折算。
+@app.get('/api/platform/gear-points-rate')
+def platform_gear_points_rate():
+    try: rate=int(setting('gear_points_redeem_rate',100))
+    except (TypeError,ValueError): rate=100
+    return {'rate':max(1,rate)}
+
+@app.patch('/api/platform/gear-points-rate')
+def update_platform_gear_points_rate(payload:dict=Body(...)):
+    try: rate=int(payload.get('rate'))
+    except (TypeError,ValueError): raise HTTPException(400,'请填写有效的积分数值')
+    if not (1<=rate<=10000): raise HTTPException(400,'兑换比例必须在 1~10000 之间（X 积分 = ¥1）')
+    with conn() as c:
+        c.execute('INSERT INTO platform_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+                  ('gear_points_redeem_rate',str(rate)))
+    return {'rate':rate}
+
+# ── 装备积分兑换商城（2026-12-10，总平台经营管理）──────────────────────────
+@app.get('/api/platform/gear-mall')
+def platform_gear_mall():
+    with conn() as c: return gear_mall_engine.list_items(c)
+
+@app.post('/api/platform/gear-mall')
+def platform_gear_mall_add(payload:dict=Body(...)):
+    with conn() as c:
+        try: iid=gear_mall_engine.create_item(c,payload=payload)
+        except ValueError as e: raise HTTPException(400,str(e))
+    return {'id':iid}
+
+@app.patch('/api/platform/gear-mall/{item_id}')
+def platform_gear_mall_update(item_id:int,payload:dict=Body(...)):
+    with conn() as c:
+        try: gear_mall_engine.update_item(c,item_id=item_id,payload=payload)
+        except LookupError as e: raise HTTPException(404,str(e))
+        except ValueError as e: raise HTTPException(400,str(e))
+    return {'ok':True}
+
+@app.delete('/api/platform/gear-mall/{item_id}')
+def platform_gear_mall_delete(item_id:int):
+    with conn() as c: gear_mall_engine.delete_item(c,item_id=item_id)
+    return {'ok':True}
+
+@app.get('/api/platform/gear-mall/redemptions')
+def platform_gear_mall_redemptions():
+    with conn() as c: return gear_mall_engine.redemption_records(c)
+
+@app.post('/api/platform/gear-mall/verify')
+def platform_gear_mall_verify(payload:dict=Body(...)):
+    with conn() as c:
+        try: r=gear_mall_engine.verify(c,code=str(payload.get('code') or ''),operator='platform')
+        except LookupError as e: raise HTTPException(404,str(e))
+        except ValueError as e: raise HTTPException(409,str(e))
+    return {'redemption':r}
+
+@app.get('/api/public/gear-mall')
+def public_gear_mall(user_id:int|None=None):
+    """C 端装备积分商城：上架商品 + 我的兑换记录 + 余额。
+
+    商城兑换是固定积分标价，不受抵用总开关 / redeemRate 影响（平台补贴口径）。
+    """
+    with conn() as c:
+        items=gear_mall_engine.list_items(c,include_inactive=False)
+        reds=gear_mall_engine.my_redemptions(c,user_id=user_id) if user_id else []
+        balance=0
+        if user_id and c.execute('SELECT 1 FROM users WHERE id=?',(int(user_id),)).fetchone():
+            row=c.execute('SELECT balance FROM gear_point_accounts WHERE user_id=?',(int(user_id),)).fetchone()
+            balance=int(row[0]) if row else 0
+    return {'items':items,'redemptions':reds,'balance':balance}
+
+@app.post('/api/public/gear-mall/{item_id}/redeem')
+def public_gear_mall_redeem(item_id:int,payload:dict=Body(...)):
+    user_id=int(payload.get('userId') or 0)
+    if user_id<=0: raise HTTPException(400,'userId required')
+    with conn() as c:
+        # gear_point_accounts.user_id 外键指向 users：不存在的 userId 直接 404，
+        # 不让 FK IntegrityError 冒成 500。
+        if not c.execute('SELECT 1 FROM users WHERE id=?',(user_id,)).fetchone():
+            raise HTTPException(404,'用户不存在')
+        try: r=gear_mall_engine.redeem(c,item_id=item_id,user_id=user_id)
+        except LookupError as e: raise HTTPException(404,str(e))
+        except OverflowError as e: raise HTTPException(409,str(e))
+        except ValueError as e: raise HTTPException(409,str(e))
+    return r
 
 @app.post('/api/public/club-applications')
 def public_club_application(payload:dict=Body(...)):
