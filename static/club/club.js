@@ -1473,7 +1473,7 @@ window.genMiniCode=genMiniCode;window.showMiniCode=showMiniCode;
    详情页封面大图 / 长图 / promoHtml 都直接采用。 */
 async function aiGenerateHero(id){
   if(window.uxConfirm&&!await uxConfirm({title:'智能生成主视觉海报',confirmText:'开始生成',
-    message:'系统会读取这场活动的资料（标题 / 地点 / 调性），调用通义万相生成一张户外主视觉，约需 10-30 秒，并自动设为活动封面。需总平台已在「智能接入」里配置 DashScope / 通义万相 的 Key。'}))return;
+    message:'使用此功能会扣减 AI Credits。生成约需 10-30 秒，完成后自动设为活动封面。'}))return;
   try{
     await api(`/api/club/${CLUB}/activities/${id}/generate-hero`,{method:'POST'});
     toast('主视觉生成中，约 10-30 秒');
