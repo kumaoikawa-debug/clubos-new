@@ -1,4 +1,4 @@
-navInit();window.onView=v=>{if(v==='staff')loadPlatformStaff();if(v==='clubs')loadClubs();if(v==='ai-config')loadAiProviders();if(v==='ppoints'){loadPointPolicy();loadGearMallAdmin();}if(v==='pbenefits'){try{loadPlatformCoupons()}catch(e){}}if(v==='products'){loadProducts();loadVisibilityRequests()}if(v==='warehouse')loadWarehouse();if(v==='costbom')loadCostBom();if(v==='orders')loadOrders();if(v==='aftersales')loadAfterSales();if(v==='commissions')loadCommissions();if(v==='pksettle')loadPeaktraceSettlement();if(v==='supp-po'||v==='supp-move'||v==='supp-return')loadSupplyChain();if(v==='an-pending'||v==='an-health'||v==='an-biz'){loadAnalytics();loadPendingListing()}if(v==='fin-settle'||v==='fin-profit')loadFinance();if(v==='credits-acct'||v==='credits-plans'||v==='credits-topup')loadCredits()};
+navInit();window.onView=v=>{if(v==='staff')loadPlatformStaff();if(v==='clubs')loadClubs();if(v==='ai-config')loadAiProviders();if(v==='ppoints'){loadPointPolicy();loadGearMallAdmin();}if(v==='pmall'||v==='pmall-items'||v==='pmall-reds')loadGearMallAdmin();if(v==='pbenefits'){try{loadPlatformCoupons()}catch(e){}}if(v==='products'){loadProducts();loadVisibilityRequests()}if(v==='warehouse')loadWarehouse();if(v==='costbom')loadCostBom();if(v==='orders')loadOrders();if(v==='aftersales')loadAfterSales();if(v==='commissions')loadCommissions();if(v==='pksettle')loadPeaktraceSettlement();if(v==='supp-po'||v==='supp-move'||v==='supp-return')loadSupplyChain();if(v==='an-pending'||v==='an-health'||v==='an-biz'){loadAnalytics();loadPendingListing()}if(v==='fin-settle'||v==='fin-profit')loadFinance();if(v==='credits-acct'||v==='credits-plans'||v==='credits-topup')loadCredits()};
 /* logo 裂图兜底用事件委托绑一次（俱乐部表整块重渲染，逐个绑 onerror 会漏）。 */
 document.addEventListener('error',platLogoFallback,true);
 async function dash(){let d=await api('/api/platform/dashboard'),ai=d.aiBilling||{};$('#pMetrics').innerHTML=[['入驻俱乐部',d.clubs],['活跃俱乐部',d.activeClubs],['本月积分收入',money(ai.cashRevenueCny||0)],['装备GMV',money(d.gearGMV)]].map(x=>`<div class="stat-tile"><div class="k">${x[0]}</div><div class="v">${x[1]}</div></div>`).join('');loadPlatformAttention()}
@@ -272,8 +272,9 @@ async function resetClubGearPercent(clubId){await api(`/api/platform/points-poli
    比例 gear_points_redeem_rate = 「X 装备积分 = ¥1」，平台全局一份；
    商城兑换是固定积分标价，不受该比例与抵用总开关影响（口径见 ACTIVITY_POINTS_POLICY.md）。 */
 async function loadGearMallAdmin(){
-  const rateBox=$('#gearRateBox'),listBox=$('#gearMallItemList'),redBox=$('#gearMallRedemptions');
-  if(!rateBox)return;
+  /* 积分商城拆成「积分商城总览 / 兑换商品 / 兑换记录」三个视图（2026-12-10）：
+     同一份数据同时写入三处容器，避免子页切过去还是空壳。 */
+  const rateBox=$('#gearRateBox'),listBoxes=[...document.querySelectorAll('[data-gear-mall-list]')],redBoxes=[...document.querySelectorAll('[data-gear-mall-reds]')];
   try{
     const [rate,mall,reds]=await Promise.all([
       api('/api/platform/gear-points-rate').catch(()=>({rate:100})),
@@ -281,15 +282,17 @@ async function loadGearMallAdmin(){
       api('/api/platform/gear-mall/redemptions').catch(()=>[])
     ]);
     const r=Math.max(1,Number((rate&&rate.rate)||100));
-    rateBox.innerHTML=`<div class="sub" style="margin-bottom:10px">当前比例：<strong>${r} 装备积分 = ¥1</strong>（100 积分 = ¥1 为默认）。调整后仅影响后续结算的折现口径。</div><button class="btn secondary" onclick="editGearRate(${r})">设置兑换比例</button>`;
-    listBox.innerHTML=(mall||[]).map(x=>{
+    if(rateBox)rateBox.innerHTML=`<div class="sub" style="margin-bottom:10px">当前比例：<strong>${r} 装备积分 = ¥1</strong>（100 积分 = ¥1 为默认）。调整后仅影响后续结算的折现口径。</div><button class="btn secondary" onclick="editGearRate(${r})">设置兑换比例</button>`;
+    const listHtml=(mall||[]).map(x=>{
     const pk=x.item_type==='goods'?`${Number(x.pickup_self)||0?`自取`:''}${Number(x.pickup_mail)||0?`${(Number(x.pickup_self)||0)?'/':''}邮寄`:''}`:'';
     return `<div class="list-row"><div class="list-row__main"><div class="list-row__title">${x.image_url?`<img src="${esc(x.image_url)}" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:cover;vertical-align:middle;margin-right:8px" onerror="this.remove()">`:''}${esc(x.title)} <span class="tag">${esc(x.typeName||x.item_type)}</span>${x.status!=='active'?' <span class="tag orange">已下架</span>':''}</div><div class="list-row__sub">${x.gear_points_cost} 装备积分${Number(x.extra_price||0)>0?` + ¥${esc(x.extra_price)}`:''} · 库存 ${x.stock==null?'不限':x.stock}${x.per_user_limit?` · 每人限 ${x.per_user_limit} 件`:''}${pk?` · ${pk}`:''}${x.description?` · ${esc(x.description)}`:''}</div></div><div class="list-row__end"><button class="btn ghost" onclick="editGearMallItem(${x.id})">编辑</button><button class="btn ghost" onclick="delGearMallItem(${x.id})">删除</button></div></div>`;
   }).join('')||platEmpty('还没有兑换商品，点「＋ 兑换商品」上架','＋ 兑换商品','addGearMallItem()');
+    listBoxes.forEach(b=>{b.innerHTML=listHtml});
     /* 2026-12-10 兑换记录表格化：一行一单，点「详情」看完整信息（实物单含收货地址，便于邮寄） */
     window._gearMallReds=reds||[];
-    redBox.innerHTML=reds&&reds.length?`<div class="plat-tablewrap"><table class="table"><thead><tr><th>兑换时间</th><th>顾客</th><th>商品</th><th>类型</th><th>积分</th><th>状态</th><th>操作</th></tr></thead><tbody>${reds.map(x=>`<tr><td>${esc(String(x.created_at||'').slice(0,16))}</td><td>${esc(x.user_name||'顾客')}</td><td>${esc(x.item_title)}</td><td><span class="tag">${esc(x.item_type==='goods'?'实物':'服务')}</span></td><td>${x.points_spent}</td><td>${x.status==='verified'?'<span class="tag info">已核销</span>':'<span class="tag orange">待核销</span>'}</td><td><button class="btn ghost sm" onclick="viewGearMallRed(${x.id})">详情</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">暂无兑换记录</div>';
-  }catch(e){loaderError('#gearMallItemList',e,'loadGearMallAdmin 加载失败')}
+    const redHtml=reds&&reds.length?`<div class="plat-tablewrap"><table class="table"><thead><tr><th>兑换时间</th><th>顾客</th><th>商品</th><th>类型</th><th>积分</th><th>状态</th><th>操作</th></tr></thead><tbody>${reds.map(x=>`<tr><td>${esc(String(x.created_at||'').slice(0,16))}</td><td>${esc(x.user_name||'顾客')}</td><td>${esc(x.item_title)}</td><td><span class="tag">${esc(x.item_type==='goods'?'实物':'服务')}</span></td><td>${x.points_spent}</td><td>${x.status==='verified'?'<span class="tag info">已核销</span>':'<span class="tag orange">待核销</span>'}</td><td><button class="btn ghost sm" onclick="viewGearMallRed(${x.id})">详情</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">暂无兑换记录</div>';
+    redBoxes.forEach(b=>{b.innerHTML=redHtml});
+  }catch(e){loaderError('#gearMallItemList',e,'loadGearMallAdmin 加载失败');loaderError('[data-gear-mall-reds]',e,'loadGearMallAdmin 加载失败')}
 }
 async function editGearRate(current){
   const v=await showForm({title:'装备积分兑换比例',desc:'口径：X 装备积分 = ¥1。装备积分是总平台补贴，比例平台全局一份，不随俱乐部或会员等级变化。数字越小，同样积分越值钱；合法范围 1~10000。',submitText:'保存比例',fields:[{name:'rate',label:'X 积分 = ¥1（填写 X）',type:'number',min:1,max:10000,step:1,value:Number(current||100),required:true}]});
