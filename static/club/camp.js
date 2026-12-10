@@ -881,6 +881,7 @@ async function _campRenderMwb(kind,id){
               <select class="ca-rt__sel" id="caRtTpl"><option value="classic">经典图文</option><option value="story">营地叙事长图</option><option value="guide">场地导览长图</option><option value="magazine">杂志大图</option><option value="spec">参数优先</option></select></span>
             <button type="button" class="ca-rt__ai" id="caRtAiBtn" onclick="caRtAiGenerate()">✦ 一键 AI 排版</button>
           </div>
+          <div class="ca-rt__aiprogress" id="caRtAiProgress" style="display:none" role="status" aria-live="polite"></div>
         </div>
       </div>`:''}
       <div class="ca-rt__notice${CAMP_MWB_AI_ACCESS?' is-ai':''}">${CAMP_MWB_AI_ACCESS
@@ -1123,11 +1124,20 @@ window.caRtMode=function(m){
   document.querySelectorAll('.ca-rt__tab').forEach(function(t){t.classList.toggle('on',t.getAttribute('onclick').indexOf("'"+CAMP_MWB_MODE+"'")>=0);});
   const ai=document.getElementById('caRtAiMode');if(ai)ai.style.display=(CAMP_MWB_MODE==='ai'?'block':'none');
 };
+/* 2026-12-10：AI 排版反馈层。live 模型带资料/照片要 10~40 秒，
+   过去只把按钮置灰、最后弹个 2.4 秒的 toast，用户全程看不到任何变化 —— 实际体感就是「点按钮没反应」。
+   这里给出常驻状态条：阶段文案 + 计时 + 失败原因常驻，成功也留 8 秒再收。 */
+function _caRtAiProgress(msg,tone){
+  const el=document.getElementById('caRtAiProgress');if(!el)return;
+  if(!msg){el.style.display='none';el.textContent='';el.className='ca-rt__aiprogress';return;}
+  el.style.display='block';el.textContent=msg;
+  el.className='ca-rt__aiprogress'+(tone?' is-'+tone:'');
+}
 window.caRtAiGenerate=async function(){
-  if(!CAMP_MWB_AI_ACCESS){toast('当前是普通订阅，升级到带 AI 的套餐后可使用');return;}
+  if(!CAMP_MWB_AI_ACCESS){showAlert({title:'暂不可用',message:'当前是普通订阅，升级到带 AI 的套餐后可使用 AI 智能排版。'});return;}
   const box=document.getElementById('caMwb');if(!box)return;
   const kind=box.getAttribute('data-kind'),id=Number(box.getAttribute('data-id'));
-  if(!id){toast('请先保存所有再生成详情');return;}
+  if(!id){showAlert({title:'请先保存所有',message:'新对象要先点底部「保存所有」，拿到编号后才能上传资料并生成 AI 图文详情。'});return;}
   const c=document.getElementById('caRtCanvas');
   /* 素材来源：AI 模式专属「文字要点」框优先；没填则回落编辑框现有文字（兼容旧习惯）。 */
   const brief=document.getElementById('caRtBrief');
@@ -1135,22 +1145,41 @@ window.caRtAiGenerate=async function(){
   const prompt=briefText||((c&&(c.innerText||c.textContent)||'').trim())||'写一段营地介绍：湖景、床型、容纳人数、设施、到达方式与退改规则。';
   const tpl=document.getElementById('caRtTpl');const template=(tpl&&tpl.value)||'classic';
   const docs=document.getElementById('caRtDocs');
-  const btn=document.getElementById('caRtAiBtn');if(btn)btn.disabled=true;
+  const docCount=docs&&docs.files?docs.files.length:0;
+  const btn=document.getElementById('caRtAiBtn');
+  if(btn){btn.disabled=true;btn.dataset.origLabel=btn.dataset.origLabel||btn.textContent;btn.textContent='⏳ 正在生成…';}
+  const started=Date.now();
+  const tick=setInterval(()=>{
+    const sec=Math.floor((Date.now()-started)/1000);
+    _caRtAiProgress('正在解析资料并交给 AI 排版，已用时 '+sec+' 秒；带照片或 Word/PDF 时通常需要 10~40 秒，请勿关闭弹窗。','run');
+  },1000);
+  _caRtAiProgress('已提交：'+(docCount?`${docCount} 个资料文件 + `: '')+'相册照片，正在读取资料…','run');
   try{
     const fd=new FormData();fd.append('target_kind',kind);fd.append('target_id',id);
     fd.append('prompt',prompt);fd.append('template',template);
     /* 资料文件（Word/PDF/图片等）一并提交给后端解析；照片仍走已上传相册（后端按 target 自动取）。 */
     if(docs&&docs.files&&docs.files.length){for(const f of docs.files)fd.append('files',f);}
+    _caRtAiProgress('资料已上传，AI 正在排版（这一步最耗时，请稍候）…','run');
     const r=await fetch(`/api/club/${CLUB}/camp-ai/generate`,{method:'POST',body:fd});
     const j=await r.json().catch(()=>({}));
-    if(!r.ok){toast(j.detail||'生成失败');return;}
+    if(!r.ok){
+      const msg=j.detail||'生成失败';
+      _caRtAiProgress('生成失败：'+msg,'err');
+      showAlert({title:'AI 排版失败',message:msg});
+      return;
+    }
     const job=j.jobId;let st=null;
     for(let i=0;i<80;i++){
       await new Promise(r=>setTimeout(r,1500));
       const s=await api(`/api/club/${CLUB}/camp-ai/jobs/${job}`,{cache:'no-store'});
       if(s.status==='done'||s.status==='failed'){st=s;break;}
     }
-    if(!st||st.status!=='done'){toast('生成未完成，请稍后重试');return;}
+    if(!st||st.status!=='done'){
+      const msg=(st&&st.error)?('生成失败：'+st.error):'AI 还在排版，本次等待已超时；可点「一键 AI 排版」重试。';
+      _caRtAiProgress(msg,'err');
+      showAlert({title:'AI 排版未完成',message:msg});
+      return;
+    }
     /* 2026-12-10：AI 结果保留结构化版式（templateId / layout / mediaRefs），
        不再经 _campSectionsToHtml 拍平成纯文字+图片——那正是 C 端「太丑」的根因。
        编辑器只放可读的预览，正式提交走结构化 apply；用户手动改动编辑框才回落到 manual 富文本。 */
@@ -1158,12 +1187,21 @@ window.caRtAiGenerate=async function(){
     if(c)c.innerHTML=_campSectionsToHtml(result);
     caRtCount();
     const applied=await window.caRtApplyStructured(result,kind,id);
-    if(!applied){toast('版式回填失败，请重试');return;}
+    if(!applied){_caRtAiProgress('排版已生成，但回填失败，请重试。','err');toast('版式回填失败，请重试');return;}
     CAMP_MWB_STRUCTURED=true;  // 用户一旦编辑编辑框，caRtEdited() 会把它翻回 false
     CAMP_MWB_DRAFT.dirty=false;CAMP_MWB_DRAFT.detailHtml=c?c.innerHTML:'';
+    _caRtAiProgress(`✓ 排版完成（用时 ${Math.floor((Date.now()-started)/1000)} 秒）：${(result.sections||[]).length} 个章节、${(result.media||[]).length} 张图片。下方编辑框可直接修改，改完点底部「保存所有」。`,'ok');
     toast('AI 图文详情已生成，杂志版式已应用（可继续手动修改）');
-  }catch(e){toast('生成失败：'+(e.message||''));}
-  finally{if(btn)btn.disabled=false;}
+    setTimeout(()=>_caRtAiProgress(''),8000);
+  }catch(e){
+    const msg=e&&e.message||'';
+    _caRtAiProgress('生成失败：'+msg,'err');
+    showAlert({title:'AI 排版失败',message:msg||'请重试，或检查网络与资料文件格式。'});
+  }
+  finally{
+    if(btn){btn.disabled=false;btn.textContent=btn.dataset.origLabel||'✦ 一键 AI 排版';}
+    clearInterval(tick);
+  }
 };
 /* 保存成功后刷新当前所在列表（营地档案 / 营位 / 租赁 / 小站 / 订单 / 权益）。 */
 function _campReloadList(){
