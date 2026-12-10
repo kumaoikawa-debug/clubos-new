@@ -1918,7 +1918,12 @@ async function loadMembers(){skel('#tierList',3);
   renderInviteReward();
   renderBuyGiftCampaigns(buyGifts);
   renderCampaignGrantLog(grantLog);
-  $('#mallItemList').innerHTML=(mall||[]).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.title)} <span class="tag">${esc(x.typeName||x.item_type)}</span>${x.status!=='active'?' <span class="tag orange">已下架</span>':''}</div><div class="list-row__sub">${x.points_cost} 活动积分 · 库存 ${x.stock==null?'不限':x.stock}${x.item_type==='coupon'&&x.refTitle?` · 关联券「${esc(x.refTitle)}」`:''}${x.description?` · ${esc(x.description)}`:''}</div></div><div class="list-row__end"><button class="btn ghost" onclick="editMallItem(${x.id})">编辑</button><button class="btn ghost" onclick="delMallItem(${x.id})">删除</button></div></div>`).join('')||'<div class="empty">还没有兑换商品，点「＋ 兑换商品」上架</div>';
+  $('#mallItemList').innerHTML=(mall||[]).map(x=>{
+    const iu=String(x.image_url||'').trim();
+    const th=iu?`<img src="${esc(iu)}" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex:0 0 auto" onerror="this.remove()">`:'';
+    const pickup=(x.item_type==='goods')?`${Number(x.pickup_self)||0?` 自取`:''}${Number(x.pickup_mail)||0?`${(Number(x.pickup_self)||0)?'/':''}邮寄`:''}`:'';
+    return `<div class="list-row"><div style="display:flex;gap:10px;align-items:center;flex:1;min-width:0">${th}<div class="list-row__main"><div class="list-row__title">${esc(x.title)} <span class="tag">${esc(x.typeName||x.item_type)}</span>${x.status!=='active'?' <span class="tag orange">已下架</span>':''}</div><div class="list-row__sub">${x.points_cost} 活动积分${Number(x.extra_price||0)>0?` + ¥${esc(x.extra_price)}`:''} · 库存 ${x.stock==null?'不限':x.stock}${x.per_user_limit?` · 每人限 ${x.per_user_limit} 件`:''}${pickup?` · ${pickup}`:''}${x.item_type==='coupon'&&x.refTitle?` · 关联券「${esc(x.refTitle)}」`:''}${x.description?` · ${esc(x.description)}`:''}</div></div></div><div class="list-row__end"><button class="btn ghost" onclick="editMallItem(${x.id})">编辑</button><button class="btn ghost" onclick="delMallItem(${x.id})">删除</button></div></div>`;
+  }).join('')||'<div class="empty">还没有兑换商品，点「＋ 兑换商品」上架</div>';
   $('#memberOrderList').innerHTML=(orders||[]).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.user_name||'用户')} · 「${esc(x.tier_name)}」会员卡 <span class="tag">${money(x.amount)}</span></div><div class="list-row__sub">有效期 ${esc((x.valid_from||'').slice(0,10))} 至 ${esc((x.valid_to||'').slice(0,10))} · ${x.months} 个月 · 订单 #${x.id}</div></div></div>`).join('')||'<div class="empty">还没有购买记录（开通「购买会员」并为等级设置购买开通后，顾客即可在 C 端购买）</div>';
   /* 2026-12-10 兑换记录表格化：福利券 + 积分商城合并成一张表，点「详情」看完整信息
      （积分商城实物单含顾客预留的收货地址，据此邮寄） */
@@ -1938,7 +1943,7 @@ function viewClubMallRed(id){
     <div class="ux-field"><div class="ux-field__t">核销码</div><div style="font-size:20px;font-weight:800;letter-spacing:1px">${esc(x.code||'—')}</div></div>
     <div class="ux-field"><div class="ux-field__t">状态</div><div>${x.status==='verified'?`已核销（${esc(String(x.verified_at||'').slice(0,16))}${x.verified_by?` · ${esc(x.verified_by)}`:''}）`:'待核销'}</div></div>
     <div class="ux-field"><div class="ux-field__t">顾客</div><div>${esc(x.user_name||'顾客')}${x.user_phone?` · ${esc(x.user_phone)}`:''}（用户 #${x.user_id}）</div></div>
-    <div class="ux-field"><div class="ux-field__t">兑换信息</div><div>${esc(({coupon:'优惠券',activity:'活动',service:'服务',goods:'实物'}[x.item_type])||x.item_type)} · ${x.points_spent||0} 活动积分 · 兑换于 ${esc(String(x.created_at||'').slice(0,19))}</div></div>
+    <div class="ux-field"><div class="ux-field__t">兑换信息</div><div>${esc(({coupon:'优惠券',activity:'活动',service:'服务',goods:'实物'}[x.item_type])||x.item_type)} · ${x.points_spent||0} 活动积分${Number(x.extra_price||0)>0?` · 额外 ¥${esc(x.extra_price)}`:''}${x.pickup==='mail'?' · 邮寄':x.pickup==='self'?' · 上门自取':''} · 兑换于 ${esc(String(x.created_at||'').slice(0,19))}</div></div>
     ${ship}`});
 }
 function viewClubBenefitRed(id){

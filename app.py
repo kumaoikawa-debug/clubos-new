@@ -288,10 +288,10 @@ benefit_engine=BenefitEngine(wallet_snapshot)
 membership_engine.on_member_created=benefit_engine.welcome_new_member
 membership_engine.on_upgrade=benefit_engine.process_tier_rewards
 # 积分商城（2026-10-26）：俱乐部用活动积分上架优惠券/活动/服务/实物兑换。
-from clubos_domain.points_mall import PointsMallEngine
+from clubos_domain.points_mall import PointsMallEngine, ITEM_TYPE_CN as ITEM_TYPE_CN_PM
 points_mall_engine=PointsMallEngine(benefit_engine)
 # 装备积分兑换商城（2026-12-10）：总平台经营管理，C 端用装备积分兑换实物/服务。
-from clubos_domain.gear_points_mall import GearPointsMallEngine
+from clubos_domain.gear_points_mall import GearPointsMallEngine, ITEM_TYPE_CN as ITEM_TYPE_CN_GEAR
 gear_mall_engine=GearPointsMallEngine()
 participant_service=ParticipantService()
 order_ops_service=order_ops.OrderOpsService()
@@ -5001,6 +5001,24 @@ def public_gear_points_ledger(user_id:int):
         bal=int((c.execute('SELECT balance FROM gear_point_accounts WHERE user_id=?',(user_id,)).fetchone() or [0])[0] or 0)
     return {'items':items,'balance':bal}
 
+@app.get('/api/public/clubs/{club_id}/points-mall/{item_id}')
+def public_points_mall_detail(club_id:int,item_id:int,user_id:int|None=None):
+    """C 端兑换详情页（2026-12-10 参考截图改版）：单商品全量字段 + 余额 + 我已兑件数。"""
+    club_or_404(club_id)
+    with conn() as c:
+        row=c.execute('SELECT * FROM points_mall_items WHERE id=? AND club_id=? AND status="active"',
+                      (int(item_id),int(club_id))).fetchone()
+        if not row: raise HTTPException(404,'兑换商品不存在或已下架')
+        item=dict(row); item['typeName']=ITEM_TYPE_CN_PM.get(item['item_type'],item['item_type'])
+        if item['item_type']=='coupon' and item['ref_id']:
+            b=c.execute('SELECT title,cash_value,discount_percent,mode FROM member_benefits WHERE id=?',(int(item['ref_id']),)).fetchone()
+            if b: item['refTitle']=b['title']; item['refCashValue']=float(b['cash_value'] or 0)
+        my_count=0
+        if user_id:
+            my_count=int(c.execute('SELECT COUNT(*) FROM points_mall_redemptions WHERE item_id=? AND user_id=? AND club_id=?',
+                                   (int(item_id),int(user_id),int(club_id))).fetchone()[0])
+    return {'item':item,'myCount':my_count}
+
 @app.post('/api/public/clubs/{club_id}/points-mall/{item_id}/redeem')
 def public_points_mall_redeem(request:Request,club_id:int,item_id:int,payload:dict=Body(...)):
     user_id=public_user_id(request,payload.get('userId'))
@@ -5010,7 +5028,8 @@ def public_points_mall_redeem(request:Request,club_id:int,item_id:int,payload:di
             result=points_mall_engine.redeem(c,club_id=club_id,item_id=item_id,user_id=user_id,
                                              ship_name=payload.get('shipName'),
                                              ship_phone=payload.get('shipPhone'),
-                                             ship_address=payload.get('shipAddress'))
+                                             ship_address=payload.get('shipAddress'),
+                                             pickup=payload.get('pickup'))
         except LookupError as e: raise HTTPException(404,str(e))
         except OverflowError as e: raise HTTPException(409,str(e))
         except ValueError as e: raise HTTPException(409,str(e))
@@ -11964,6 +11983,19 @@ def public_gear_mall(user_id:int|None=None):
             balance=int(row[0]) if row else 0
     return {'items':items,'redemptions':reds,'balance':balance}
 
+@app.get('/api/public/gear-mall/{item_id}')
+def public_gear_mall_detail(item_id:int,user_id:int|None=None):
+    """C 端兑换详情页（2026-12-10 参考截图改版）：单商品全量字段 + 余额 + 我已兑件数。"""
+    with conn() as c:
+        row=c.execute('SELECT * FROM gear_mall_items WHERE id=? AND status="active"',(int(item_id),)).fetchone()
+        if not row: raise HTTPException(404,'兑换商品不存在或已下架')
+        item=dict(row); item['typeName']=ITEM_TYPE_CN_GEAR.get(item['item_type'],item['item_type'])
+        my_count=0
+        if user_id:
+            my_count=int(c.execute('SELECT COUNT(*) FROM gear_mall_redemptions WHERE item_id=? AND user_id=?',
+                                   (int(item_id),int(user_id))).fetchone()[0])
+    return {'item':item,'myCount':my_count}
+
 @app.post('/api/public/gear-mall/{item_id}/redeem')
 def public_gear_mall_redeem(item_id:int,payload:dict=Body(...)):
     user_id=int(payload.get('userId') or 0)
@@ -11976,7 +12008,8 @@ def public_gear_mall_redeem(item_id:int,payload:dict=Body(...)):
         try: r=gear_mall_engine.redeem(c,item_id=item_id,user_id=user_id,
                                        ship_name=payload.get('shipName'),
                                        ship_phone=payload.get('shipPhone'),
-                                       ship_address=payload.get('shipAddress'))
+                                       ship_address=payload.get('shipAddress'),
+                                       pickup=payload.get('pickup'))
         except LookupError as e: raise HTTPException(404,str(e))
         except OverflowError as e: raise HTTPException(409,str(e))
         except ValueError as e: raise HTTPException(409,str(e))

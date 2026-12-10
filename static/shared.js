@@ -1957,3 +1957,212 @@ function leaderAvatar(name,url,size){
     return '<span class="zoneico">'+(svg||window.CAMP_ICON_LIB.all)+'</span>';
   };
 })();
+
+/* ======================= 2026-12-10 积分商城表单改版（参考截图） =======================
+ * 两商城（俱乐部活动积分 / 总平台装备积分）共用的上架/编辑表单 + 富文本详情编辑器 +
+ * 图片上传（1:1 裁剪，复用 camp-image-crop.js 的取景交互）+ 富文本白名单净化。
+ * mallItemForm({kind:'club'|'gear', item|null, coupons, uploadUrl, title})
+ *   → resolve(值对象) / resolve(null)=取消
+ * mallSanitizeHtml(html) → 白名单净化（C 端渲染前同样调用）
+ * ---------------------------------------------------------------------------------- */
+window.mallSanitizeHtml=function(raw){
+  try{
+    var ALLOW={'P':1,'BR':1,'B':1,'STRONG':1,'I':1,'EM':1,'U':1,'S':1,'UL':1,'OL':1,'LI':1,
+      'H1':1,'H2':1,'H3':1,'H4':1,'SPAN':1,'DIV':1,'IMG':1,'A':1,'BLOCKQUOTE':1,'TABLE':1,'TR':1,'TD':1,'TH':1};
+    var doc=new DOMParser().parseFromString(String(raw||''),'text/html');
+    (function walk(node){
+      var kids=[].slice.call(node.childNodes);
+      for(var i=0;i<kids.length;i++){
+        var n=kids[i];
+        if(n.nodeType===1){
+          if(!ALLOW[n.tagName]){var frag=document.createDocumentFragment();while(n.firstChild)frag.appendChild(n.firstChild);n.parentNode.replaceChild(frag,n);continue}
+          [].slice.call(n.attributes).forEach(function(a){
+            var name=a.name.toLowerCase();
+            if(name==='href'&&n.tagName==='A'&&/^https?:|^#|\//.test(a.value)){n.setAttribute('target','_blank');return}
+            if(name==='src'&&n.tagName==='IMG'&&/^(https?:\/\/|\/)/.test(a.value))return;
+            if(name==='alt'&&n.tagName==='IMG')return;
+            n.removeAttribute(a.name);
+          });
+          walk(n);
+        }else if(n.nodeType===8){n.parentNode.removeChild(n)}
+      }
+    })(doc.body);
+    return doc.body.innerHTML;
+  }catch(e){return ''}
+};
+window.mallItemForm=function mallItemForm(opt){
+  opt=opt||{};
+  var kind=opt.kind||'club', item=opt.item||null, isEdit=!!item;
+  var uploadUrl=opt.uploadUrl||('/api/club/'+((typeof CLUB!=='undefined'&&CLUB)?CLUB:'')+'/biz-section/image');
+  var types=kind==='gear'
+    ?[{v:'goods',t:'实物'},{v:'service',t:'服务'}]
+    :[{v:'coupon',t:'优惠券'},{v:'activity',t:'活动'},{v:'service',t:'服务'},{v:'goods',t:'实物'}];
+  var curType=item?(item.item_type||'goods'):'goods';
+  var ptsKey=kind==='gear'?'gearPointsCost':'pointsCost';
+  var ptsVal=item?Number(item[kind==='gear'?'gear_points_cost':'points_cost']||0):1000;
+  function radioRow(name,opts,cur){
+    return '<div class="mif-radios" data-name="'+name+'">'+opts.map(function(o){
+      return '<label class="mif-radio'+(o.v===cur?' on':'')+'"><input type="radio" name="'+name+'" value="'+o.v+'"'+(o.v===cur?' checked':'')+'><i></i>'+o.t+'</label>';
+    }).join('')+'</div>';
+  }
+  function suffixInput(id,name,type,val,suffix,ph,extra){
+    return '<div class="mif-suffix"><input id="'+id+'" name="'+name+'" type="'+type+'" value="'+(val==null?'':esc(String(val)))+'" placeholder="'+esc(ph||'')+'"'+(extra||'')+'><span>'+esc(suffix)+'</span></div>';
+  }
+  var pickupSelf=item?(item.pickup_self==null?1:item.pickup_self):1;
+  var pickupMail=item?(item.pickup_mail==null?1:item.pickup_mail):1;
+  var limitOn=isEdit&&item.per_user_limit?1:0;
+  var body=''
+  +'<div class="mif">'
+  /* 商品类型 */
+  +'<div class="mif-row"><div class="mif-k">商品类型</div><div class="mif-v">'+radioRow('mifType',types.map(function(o){return{v:o.v,t:o.t}}),curType)+'</div></div>'
+  +(kind==='club'?'<div class="mif-row" data-show="mifType=coupon"><div class="mif-k">关联优惠券</div><div class="mif-v"><select id="mifRefId" name="refId">'
+    +(opt.coupons&&opt.coupons.length?opt.coupons.map(function(b){return '<option value="'+b.id+'"'+(isEdit&&item.ref_id==b.id?' selected':'')+'>'+esc(b.title)+'</option>'}).join(''):'<option value="">（无可用活动券，先去「优惠券」创建）</option>')
+    +'</select></div></div>':'')
+  /* 名称/描述 */
+  +'<div class="mif-row"><div class="mif-k">商品名称</div><div class="mif-v"><input id="mifTitle" name="title" type="text" value="'+(isEdit?esc(item.title||''):'')+'" placeholder="请输入商品名称"></div></div>'
+  +'<div class="mif-row mif-row--top"><div class="mif-k">商品描述</div><div class="mif-v"><textarea id="mifDesc" name="description" rows="3" placeholder="描述内容">'+(isEdit?esc(item.description||''):'')+'</textarea></div></div>'
+  /* 图片 */
+  +'<div class="mif-row"><div class="mif-k">商品图片</div><div class="mif-v"><div class="mif-upw" id="mifUpw">'
+    +(isEdit&&item.image_url?'<img class="mif-upw__img" src="'+esc(item.image_url)+'" onerror="this.remove()">':'')
+    +'<div class="mif-upw__box" id="mifUpBox"><span>+</span><em>上传图片</em></div>'
+    +'<input id="mifImageUrl" name="imageUrl" type="hidden" value="'+(isEdit?esc(item.image_url||''):'')+'">'
+    +'<input type="file" accept="image/*" style="display:none" id="mifUpFile"></div>'
+    +'<div class="mif-help">正方形最佳；上传后可裁剪 1:1。三端兑换卡与详情页直接显示。</div></div></div>'
+  /* 积分/额外价格/排序/数量 */
+  +'<div class="mif-row"><div class="mif-k">所需积分</div><div class="mif-v">'+suffixInput('mifPts',ptsKey,'number',ptsVal,'积分','','min="1" step="1"')+'</div></div>'
+  +'<div class="mif-row"><div class="mif-k">额外价格</div><div class="mif-v">'+suffixInput('mifExtra','extraPrice','number',isEdit?item.extra_price||'':'','元','0','min="0" step="0.01"')+'</div></div>'
+  +'<div class="mif-row"><div class="mif-k">排序</div><div class="mif-v"><input id="mifSort" name="sort" type="number" value="'+(isEdit?Number(item.sort||0):0)+'" step="1" min="0"></div></div>'
+  +'<div class="mif-row"><div class="mif-k">总数量</div><div class="mif-v">'+suffixInput('mifStock','stock','number',isEdit?(item.stock==null?'':item.stock):'20','数量','留空 = 不限','min="0" step="1"')+'</div></div>'
+  /* 每人限购 */
+  +'<div class="mif-row"><div class="mif-k">每人限购</div><div class="mif-v mif-v--line">'
+    +'<label class="mif-switch" id="mifLimitSw"><input type="checkbox" id="mifLimitOn"'+(limitOn?' checked':'')+'><i></i></label>'
+    +'<span id="mifLimitWrap" style="display:'+(limitOn?'inline-flex':'none')+';align-items:center;gap:8px">'+suffixInput('mifLimit','perUserLimit','number',limitOn?item.per_user_limit:2,'件','','min="1" step="1" style="width:110px"')+'</span></div></div>'
+  /* 领取方式 */
+  +'<div class="mif-row" data-show="mifType=goods"><div class="mif-k">领取方式</div><div class="mif-v mif-v--line">'
+    +'<label class="mif-check"><input type="checkbox" id="mifPickupSelf"'+(pickupSelf?' checked':'')+'><i></i>上门自取</label>'
+    +'<label class="mif-check"><input type="checkbox" id="mifPickupMail"'+(pickupMail?' checked':'')+'><i></i>邮寄</label></div></div>'
+  /* 富文本详情 */
+  +'<div class="mif-row mif-row--top"><div class="mif-k">商品详情</div><div class="mif-v">'
+    +'<div class="mif-rt"><div class="mif-rt__bar">'
+    +'<button type="button" data-cmd="bold"><b>B</b></button><button type="button" data-cmd="italic"><i>I</i></button>'
+    +'<button type="button" data-cmd="underline"><u>U</u></button><button type="button" data-cmd="strikeThrough"><s>S</s></button>'
+    +'<button type="button" data-cmd="removeFormat" title="清除格式">⌫</button>'
+    +'<button type="button" data-rtimg title="插入图片">🖼</button>'
+    +'<input type="file" accept="image/*" style="display:none" id="mifRtFile"></div>'
+    +'<div class="mif-rt__area" id="mifDetail" contenteditable="true">'+(isEdit&&item.detail_html?item.detail_html:esc(isEdit?'':'详情图文介绍，支持加粗、插图等'))+'</div></div></div></div>'
+  +(isEdit?'<div class="mif-row"><div class="mif-k">状态</div><div class="mif-v"><select id="mifStatus" name="status"><option value="active"'+(item.status==='active'?' selected':'')+'>上架中</option><option value="inactive"'+(item.status!=='active'?' selected':'')+'>已下架</option></select></div></div>':'')
+  +'</div>';
+  return new Promise(function(resolve){
+    var done=false;function fin(v){if(done)return;done=true;resolve(v)}
+    var ov=uxDialog({title:opt.title||(isEdit?'编辑积分商品':'上架积分商品'),body:body,wide:true,
+      onClose:function(){fin(null)},
+      foot:'<button class="btn ghost" type="button" data-cancel>取消</button><button class="btn" type="button" data-submit>'+(isEdit?'保存':'上架')+'</button>'});
+    var q=function(s){return ov.querySelector(s)};
+    /* 类型切换：显示/隐藏关联券与领取方式行 */
+    function syncType(){
+      var t=(ov.querySelector('input[name=mifType]:checked')||{}).value||'goods';
+      ov.querySelectorAll('.mif-radio').forEach(function(l){l.classList.toggle('on',l.querySelector('input').value===t)});
+      ov.querySelectorAll('[data-show]').forEach(function(row){
+        var kv=row.getAttribute('data-show').split('=');
+        row.style.display=(kv[0]==='mifType'&&kv[1]===t)?'':'none';
+      });
+    }
+    ov.querySelectorAll('input[name=mifType]').forEach(function(r){r.onchange=syncType});
+    syncType();
+    /* 限购开关 */
+    q('#mifLimitOn').onchange=function(){q('#mifLimitWrap').style.display=this.checked?'inline-flex':'none'};
+    /* 图片上传 + 1:1 裁剪 */
+    var upBox=q('#mifUpBox'),upFile=q('#mifUpFile'),imgUrl=q('#mifImageUrl');
+    function paintUp(){upBox.innerHTML='<span>+</span><em>上传图片</em>';}
+    function setUp(url){
+      imgUrl.value=url||'';
+      upBox.innerHTML=url?'<img class="mif-upw__img" src="'+esc(url)+'">':'';
+      if(!url)paintUp();
+      var rm=document.createElement('button');rm.type='button';rm.className='mif-upw__rm';rm.textContent='移除';
+      rm.onclick=function(e){e.stopPropagation();setUp('')};
+      if(url)upBox.parentNode.appendChild(rm);else{var old=upBox.parentNode.querySelector('.mif-upw__rm');if(old)old.remove()}
+    }
+    if(isEdit&&item.image_url)setUp(item.image_url);
+    upBox.onclick=function(){upFile.click()};
+    function cropAndUpload(dataUrl,setter){
+      var finish=function(blob){
+        var fd=new FormData();fd.append('file',blob,'mall.jpg');
+        setter('上传中…');
+        api(uploadUrl,{method:'POST',body:fd}).then(function(r){setter(String(r.url||r.preview||''));toast('图片已上传')})
+          .catch(function(e){toast((e&&e.message)||'图片上传失败');setter(imgUrl.value)});
+      };
+      if(window.campCropOpen){
+        window.campCropOpen({src:dataUrl,ratio:'1:1'}).then(function(res){
+          var im=new Image();
+          im.onload=function(){
+            var cv=document.createElement('canvas');
+            if(res&&res.crop){
+              var x=res.crop[0]*im.naturalWidth,y=res.crop[1]*im.naturalHeight,w=res.crop[2]*im.naturalWidth,h=res.crop[3]*im.naturalHeight;
+              var side=Math.min(w,h);
+              cv.width=Math.round(side);cv.height=Math.round(side);
+              cv.getContext('2d').drawImage(im,x+(w-side)/2,y+(h-side)/2,side,side,0,0,side,side);
+            }else{var s=Math.min(im.naturalWidth,im.naturalHeight);cv.width=s;cv.height=s;
+              cv.getContext('2d').drawImage(im,(im.naturalWidth-s)/2,(im.naturalHeight-s)/2,s,s,0,0,s,s)}
+            cv.toBlob(function(b){finish(b)},'image/jpeg',.88);
+          };
+          im.src=dataUrl;
+        });
+      }else{
+        var im2=new Image();
+        im2.onload=function(){var s=Math.min(im2.naturalWidth,im2.naturalHeight);var cv=document.createElement('canvas');cv.width=s;cv.height=s;
+          cv.getContext('2d').drawImage(im2,(im2.naturalWidth-s)/2,(im2.naturalHeight-s)/2,s,s,0,0,s,s);
+          cv.toBlob(function(b){finish(b)},'image/jpeg',.88)};
+        im2.src=dataUrl;
+      }
+    }
+    upFile.onchange=function(){
+      var f=upFile.files&&upFile.files[0];if(!f)return;
+      var rd=new FileReader();
+      rd.onload=function(){cropAndUpload(rd.result,function(v){if(v==='上传中…')return;setUp(v)});upFile.value=''};
+      rd.readAsDataURL(f);
+    };
+    /* 富文本 */
+    var rt=q('#mifDetail');
+    ov.querySelectorAll('[data-cmd]').forEach(function(b){b.onclick=function(e){e.preventDefault();document.execCommand(b.getAttribute('data-cmd'),false,null);rt.focus()}});
+    var rtFile=q('#mifRtFile');
+    q('[data-rtimg]').onclick=function(){rtFile.click()};
+    rtFile.onchange=function(){
+      var f=rtFile.files&&rtFile.files[0];if(!f)return;
+      var fd=new FormData();fd.append('file',f);
+      toast('图片上传中…');
+      api(uploadUrl,{method:'POST',body:fd}).then(function(r){
+        var url=String(r.url||r.preview||'');if(!url)return;
+        document.execCommand('insertImage',false,url);rt.focus();
+      }).catch(function(e){toast((e&&e.message)||'图片上传失败')});
+      rtFile.value='';
+    };
+    /* 提交 */
+    q('[data-cancel]').onclick=function(){ov.uxClose();fin(null)};
+    q('[data-submit]').onclick=function(){
+      var vals={};
+      vals.itemType=(ov.querySelector('input[name=mifType]:checked')||{}).value||'goods';
+      vals.title=(q('#mifTitle').value||'').trim();
+      if(!vals.title){toast('请填写商品名称');q('#mifTitle').classList.add('ux-invalid');return}
+      vals.description=q('#mifDesc').value.trim()||null;
+      vals.imageUrl=imgUrl.value.trim()||null;
+      vals[ptsKey]=Number(q('#mifPts').value||0);
+      if(!(vals[ptsKey]>0)){toast('所需积分必须大于 0');return}
+      vals.extraPrice=Math.max(0,Number(q('#mifExtra').value||0));
+      vals.sort=Number(q('#mifSort').value||0);
+      var stock=q('#mifStock').value;
+      vals.stock=stock===''?null:Number(stock);
+      if(q('#mifLimitOn').checked){var lv=Number(q('#mifLimit').value||0);vals.perUserLimit=lv>0?lv:null}
+      else vals.perUserLimit=null;
+      if(vals.itemType==='goods'){
+        vals.pickupSelf=q('#mifPickupSelf').checked?1:0;
+        vals.pickupMail=q('#mifPickupMail').checked?1:0;
+        if(!vals.pickupSelf&&!vals.pickupMail){toast('请至少勾选一种领取方式');return}
+      }else{vals.pickupSelf=1;vals.pickupMail=1}
+      vals.detailHtml=window.mallSanitizeHtml(rt.innerHTML)||null;
+      if(kind==='club'&&vals.itemType==='coupon'){vals.refId=Number(q('#mifRefId').value||0);if(!vals.refId){toast('优惠券兑换必须关联一张活动券');return}}
+      else if(kind==='club')vals.refId=null;
+      if(isEdit)vals.status=q('#mifStatus').value;
+      fin(vals);ov.uxClose();
+    };
+  });
+};

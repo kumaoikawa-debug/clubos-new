@@ -282,7 +282,10 @@ async function loadGearMallAdmin(){
     ]);
     const r=Math.max(1,Number((rate&&rate.rate)||100));
     rateBox.innerHTML=`<div class="sub" style="margin-bottom:10px">当前比例：<strong>${r} 装备积分 = ¥1</strong>（100 积分 = ¥1 为默认）。调整后仅影响后续结算的折现口径。</div><button class="btn secondary" onclick="editGearRate(${r})">设置兑换比例</button>`;
-    listBox.innerHTML=(mall||[]).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${x.image_url?`<img src="${esc(x.image_url)}" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:cover;vertical-align:middle;margin-right:8px" onerror="this.remove()">`:''}${esc(x.title)} <span class="tag">${esc(x.typeName||x.item_type)}</span>${x.status!=='active'?' <span class="tag orange">已下架</span>':''}</div><div class="list-row__sub">${x.gear_points_cost} 装备积分 · 库存 ${x.stock==null?'不限':x.stock}${x.description?` · ${esc(x.description)}`:''}</div></div><div class="list-row__end"><button class="btn ghost" onclick="editGearMallItem(${x.id})">编辑</button><button class="btn ghost" onclick="delGearMallItem(${x.id})">删除</button></div></div>`).join('')||platEmpty('还没有兑换商品，点「＋ 兑换商品」上架','＋ 兑换商品','addGearMallItem()');
+    listBox.innerHTML=(mall||[]).map(x=>{
+    const pk=x.item_type==='goods'?`${Number(x.pickup_self)||0?`自取`:''}${Number(x.pickup_mail)||0?`${(Number(x.pickup_self)||0)?'/':''}邮寄`:''}`:'';
+    return `<div class="list-row"><div class="list-row__main"><div class="list-row__title">${x.image_url?`<img src="${esc(x.image_url)}" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:cover;vertical-align:middle;margin-right:8px" onerror="this.remove()">`:''}${esc(x.title)} <span class="tag">${esc(x.typeName||x.item_type)}</span>${x.status!=='active'?' <span class="tag orange">已下架</span>':''}</div><div class="list-row__sub">${x.gear_points_cost} 装备积分${Number(x.extra_price||0)>0?` + ¥${esc(x.extra_price)}`:''} · 库存 ${x.stock==null?'不限':x.stock}${x.per_user_limit?` · 每人限 ${x.per_user_limit} 件`:''}${pk?` · ${pk}`:''}${x.description?` · ${esc(x.description)}`:''}</div></div><div class="list-row__end"><button class="btn ghost" onclick="editGearMallItem(${x.id})">编辑</button><button class="btn ghost" onclick="delGearMallItem(${x.id})">删除</button></div></div>`;
+  }).join('')||platEmpty('还没有兑换商品，点「＋ 兑换商品」上架','＋ 兑换商品','addGearMallItem()');
     /* 2026-12-10 兑换记录表格化：一行一单，点「详情」看完整信息（实物单含收货地址，便于邮寄） */
     window._gearMallReds=reds||[];
     redBox.innerHTML=reds&&reds.length?`<div class="plat-tablewrap"><table class="table"><thead><tr><th>兑换时间</th><th>顾客</th><th>商品</th><th>类型</th><th>积分</th><th>状态</th><th>操作</th></tr></thead><tbody>${reds.map(x=>`<tr><td>${esc(String(x.created_at||'').slice(0,16))}</td><td>${esc(x.user_name||'顾客')}</td><td>${esc(x.item_title)}</td><td><span class="tag">${esc(x.item_type==='goods'?'实物':'服务')}</span></td><td>${x.points_spent}</td><td>${x.status==='verified'?'<span class="tag info">已核销</span>':'<span class="tag orange">待核销</span>'}</td><td><button class="btn ghost sm" onclick="viewGearMallRed(${x.id})">详情</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">暂无兑换记录</div>';
@@ -294,33 +297,22 @@ async function editGearRate(current){
   await api('/api/platform/gear-points-rate',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({rate:Number(v.rate)})});
   toast('装备积分兑换比例已保存');loadGearMallAdmin();
 }
+/* 2026-12-10 参考截图改版：上架/编辑换共用 mallItemForm（shared.js）——
+   类型 radio / 图片 1:1 裁剪上传（走 /api/platform/uploads/image）/ 额外价格 / 排序 /
+   总数量 / 每人限购 / 领取方式 / 富文本详情。 */
 async function addGearMallItem(){
-  const d=await showForm({title:'上架装备积分兑换商品',desc:'C 端会员用装备积分兑换；实物/服务兑换后生成 GM- 开头的核销码，在本页「核销」履约。实物兑换时顾客需留收货地址，凭地址邮寄。',submitText:'上架',fields:[
-    {name:'itemType',label:'兑换类型',type:'select',full:true,required:true,value:'goods',options:[{value:'goods',label:'实物（生成核销码 + 顾客留收货地址）'},{value:'service',label:'一次服务（生成核销码）'}]},
-    {name:'title',label:'商品名称',required:true,full:true,value:'露营灯兑换'},
-    {name:'gearPointsCost',label:'兑换所需装备积分',type:'number',min:1,step:1,value:1000,required:true},
-    {name:'stock',label:'库存（留空 = 不限）',type:'number',min:0,step:1,value:20},
-    {name:'imageUrl',label:'商品图片',type:'imagepath',full:true,uploadUrl:'/api/platform/uploads/image',placeholder:'/static/uploads/xxx.jpg 或点右侧本地上传',help:'三端统一 1:1；上传后 H5 与小程序兑换卡直接显示这张图，留空则显示积分券面。'},
-    {name:'description',label:'兑换说明',full:true,value:'凭核销码到店领取'}
-  ]});
+  const d=await window.mallItemForm({kind:'gear',item:null,uploadUrl:'/api/platform/uploads/image',title:'上架装备积分商品'});
   if(!d)return;
-  await api('/api/platform/gear-mall',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({itemType:d.itemType,title:d.title,gearPointsCost:Number(d.gearPointsCost),stock:d.stock===''?null:Number(d.stock),imageUrl:d.imageUrl,description:d.description})});
+  await api('/api/platform/gear-mall',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
   toast('兑换商品已上架');loadGearMallAdmin();
 }
 async function editGearMallItem(id){
   let mall=[];try{mall=await api('/api/platform/gear-mall')}catch(e){mall=[]}
   const r=(mall||[]).find(x=>Number(x.id)===Number(id));
   if(!r){showAlert({title:'读取失败',message:'请刷新页面后重试'});return}
-  const d=await showForm({title:'编辑兑换商品 · '+(r.title||''),submitText:'保存',fields:[
-    {name:'title',label:'商品名称',required:true,full:true,value:r.title||''},
-    {name:'gearPointsCost',label:'所需装备积分',type:'number',min:1,step:1,value:r.gear_points_cost||1,required:true},
-    {name:'stock',label:'库存（留空 = 不限）',type:'number',min:0,step:1,value:r.stock==null?'':r.stock},
-    {name:'status',label:'状态',type:'select',full:true,value:r.status||'active',options:[{value:'active',label:'上架中'},{value:'inactive',label:'已下架'}]},
-    {name:'imageUrl',label:'商品图片',type:'imagepath',full:true,uploadUrl:'/api/platform/uploads/image',value:r.image_url||'',placeholder:'留空则前端回退到积分券面',help:'三端统一 1:1；上传后 H5 与小程序兑换卡直接显示这张图。'},
-    {name:'description',label:'兑换说明',full:true,value:r.description||''}
-  ]});
+  const d=await window.mallItemForm({kind:'gear',item:r,uploadUrl:'/api/platform/uploads/image',title:'编辑积分商品 · '+(r.title||'')});
   if(!d)return;
-  await api(`/api/platform/gear-mall/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:d.title,gearPointsCost:Number(d.gearPointsCost),stock:d.stock===''?null:Number(d.stock),status:d.status,imageUrl:d.imageUrl,description:d.description})});
+  await api(`/api/platform/gear-mall/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
   toast('兑换商品已更新');loadGearMallAdmin();
 }
 async function delGearMallItem(id){
@@ -337,7 +329,7 @@ function viewGearMallRed(id){
     <div class="ux-field"><div class="ux-field__t">核销码</div><div style="font-size:20px;font-weight:800;letter-spacing:1px">${esc(x.code||'—')}</div></div>
     <div class="ux-field"><div class="ux-field__t">状态</div><div>${x.status==='verified'?`已核销（${esc(String(x.verified_at||'').slice(0,16))} · ${esc(x.verified_by||'')}）`:'待核销'}</div></div>
     <div class="ux-field"><div class="ux-field__t">顾客</div><div>${esc(x.user_name||'顾客')}${x.user_phone?` · ${esc(x.user_phone)}`:''}（用户 #${x.user_id}）</div></div>
-    <div class="ux-field"><div class="ux-field__t">兑换信息</div><div>${esc(x.item_type==='goods'?'实物':'一次服务')} · ${x.points_spent} 装备积分 · 兑换于 ${esc(String(x.created_at||'').slice(0,19))}</div></div>
+    <div class="ux-field"><div class="ux-field__t">兑换信息</div><div>${esc(x.item_type==='goods'?'实物':'一次服务')} · ${x.points_spent} 装备积分${Number(x.extra_price||0)>0?` · 额外 ¥${esc(x.extra_price)}`:''}${x.pickup==='mail'?' · 邮寄':x.pickup==='self'?' · 上门自取':''} · 兑换于 ${esc(String(x.created_at||'').slice(0,19))}</div></div>
     ${ship}`});
 }
 async function verifyGearMallCode(){

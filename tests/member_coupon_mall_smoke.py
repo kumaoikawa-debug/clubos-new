@@ -160,7 +160,8 @@ def main():
     ok(r.status_code == 200, '上架优惠券兑换商品（300 积分）', r.text[:100])
     coupon_item = r.json().get('itemId')
     r = c.post('/api/club/1/points-mall', json={
-        'itemType': 'goods', 'title': '露营灯', 'pointsCost': 500, 'stock': 3, 'description': '到店领取'})
+        'itemType': 'goods', 'title': '露营灯', 'pointsCost': 500, 'stock': 3, 'description': '到店领取',
+        'pickupSelf': False})
     ok(r.status_code == 200, '上架实物兑换商品（500 积分）')
     goods_item = r.json().get('itemId')
     bad = c.post('/api/club/1/points-mall', json={'itemType': 'coupon', 'title': '无关联', 'pointsCost': 100})

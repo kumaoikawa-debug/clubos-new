@@ -317,7 +317,7 @@ window.loadOrders=loadOrders;
 /* ── 二级页栈 ─────────────────────────────────────────────────────────── */
 const meStack=[];
 const SUB_ME={};
-const SUB_ME_TITLE={myregs:'我的订单',member:'会员权益',address:'收货地址',coupons:'优惠券',orders:'商城订单',aftersale:'售后 / 退款',service:'联系我们',about:'关于俱乐部',membercard:'会员信息',pointsmall:'积分商城',pointlogs:'积分明细',gearpointlogs:'装备积分明细',gearmall:'装备积分商城',invite:'邀请好友',inquiries:'我的咨询'};
+const SUB_ME_TITLE={myregs:'我的订单',member:'会员权益',address:'收货地址',coupons:'优惠券',orders:'商城订单',aftersale:'售后 / 退款',service:'联系我们',about:'关于俱乐部',membercard:'会员信息',pointsmall:'积分商城',pointlogs:'积分明细',gearpointlogs:'装备积分明细',gearmall:'装备积分商城',invite:'邀请好友',inquiries:'我的咨询',malldetail:'兑换详情',mallconfirm:'订单确认'};
 const SUB_ME_AFTER={};
 function meStackOpen(){return meStack.length>0;}
 function meEnsureStack(){
@@ -1597,7 +1597,7 @@ function meGearMallPaint(d){
     const src=iu?(window.wImgSrc?window.wImgSrc(iu):iu):'';
     const ph=String(window.WIMG_PLACEHOLDER||'gear-placeholder.svg');
     const img=(src&&src.indexOf(ph)<0)?`<img class="pm-card__img" src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">`:'';
-    return `<article class="pm-card">
+    return `<article class="pm-card" style="cursor:pointer" onclick="meMallGoDetail('gear',${Number(x.id)})">
       <div class="pm-card__media">${meGearArtHtml(x)}${img}</div>
       <div class="pm-card__body">
         <div class="pm-card__title">${esc(x.title)}</div>
@@ -1605,7 +1605,7 @@ function meGearMallPaint(d){
         ${x.description?`<div class="pm-card__desc">${esc(x.description)}</div>`:''}
         <div class="pm-card__foot">
           <span class="pm-card__pts"><b>${Number(x.gear_points_cost||0)}</b> 装备积分</span>
-          ${off?'<span class="pm-card__off">已兑完</span>':`<button class="pm-card__btn" type="button" ${can?'':'disabled'} onclick="meRedeemGearMall(${Number(x.id)},'${esc(x.title)}',${Number(x.gear_points_cost||0)},'${esc(x.item_type||'')}')">兑换</button>`}
+          ${off?'<span class="pm-card__off">已兑完</span>':`<button class="pm-card__btn" type="button" ${can?'':'disabled'} onclick="event.stopPropagation();meRedeemGearMall(${Number(x.id)},'${esc(x.title)}',${Number(x.gear_points_cost||0)},'${esc(x.item_type||'')}')">兑换</button>`}
         </div>
       </div>
     </article>`;
@@ -1704,7 +1704,7 @@ function meMallPaint(d){
        积分大字的品牌券面 art，避免「有图卡反而没数字、比无图卡信息更少」。 */
     const ph=String(window.WIMG_PLACEHOLDER||'gear-placeholder.svg');
     const img=(src&&src.indexOf(ph)<0)?`<img class="pm-card__img" src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">`:'';
-    return `<article class="pm-card">
+    return `<article class="pm-card" style="cursor:pointer" onclick="meMallGoDetail('club',${Number(x.id)})">
       <div class="pm-card__media">${pmArtHtml(x)}${img}</div>
       <div class="pm-card__body">
         <div class="pm-card__title">${esc(x.title)}</div>
@@ -1712,7 +1712,7 @@ function meMallPaint(d){
         ${x.description?`<div class="pm-card__desc">${esc(x.description)}</div>`:''}
         <div class="pm-card__foot">
           <span class="pm-card__pts"><b>${Number(x.points_cost||0)}</b> 积分</span>
-          ${off?'<span class="pm-card__off">已兑完</span>':`<button class="pm-card__btn" type="button" ${can?'':'disabled'} onclick="meRedeemMall(${Number(x.id)},'${esc(x.title)}',${Number(x.points_cost||0)},'${esc(x.item_type||'')}')">兑换</button>`}
+          ${off?'<span class="pm-card__off">已兑完</span>':`<button class="pm-card__btn" type="button" ${can?'':'disabled'} onclick="event.stopPropagation();meRedeemMall(${Number(x.id)},'${esc(x.title)}',${Number(x.points_cost||0)},'${esc(x.item_type||'')}')">兑换</button>`}
         </div>
       </div>
     </article>`;
@@ -1873,12 +1873,203 @@ window.meLogout=meLogout;
 /* 积分商城 / 购买会员 / 拉新邀请（inline onclick 引用，必须挂 window —— me.js 整体是 IIFE，裸 function 不上 window） */
 window.meBuyTier=meBuyTier; window.meRedeemMall=meRedeemMall; window.meMallFilter=meMallFilter; window.meMallGoRecords=meMallGoRecords; window.meGearMallFilter=meGearMallFilter; window.meGearMallGoRecords=meGearMallGoRecords; window.meRedeemGearMall=meRedeemGearMall;
 window.meClaimByCode=meClaimByCode; window.meFillInviteCode=meFillInviteCode;
+window.meMallGoDetail=meMallGoDetail; window.meMallRedeemFromDetail=meMallRedeemFromDetail;
+window.meConfirmPickShip=meConfirmPickShip; window.meConfirmPickup=meConfirmPickup; window.meMallConfirmRedeem=meMallConfirmRedeem;
 /* BUG-CUX-001（2026-11-08）：下面 4 个函数被模板字符串的 inline onclick 调用，
    me.js 整体是 IIFE，裸 function 不会挂到 window —— 漏导出会让「签到码放大 /
    城市去设置 / 立即领取 / 送好友」点了静默抛 ReferenceError。新增任何 inline
    入口必须同时补一行导出，tests/web_inline_handlers_guard.py 会在发版门禁里卡住。 */
 window.meZoomQr=meZoomQr; window.meSetCity=meSetCity; window.meLocateCity=meLocateCity;
 window.meClaimCoupon=meClaimCoupon; window.meShareCoupon=meShareCoupon;
+
+/* ── 兑换详情页 + 订单确认页（2026-12-10 参考截图改版）────────────────────
+   参考图：详情页＝顶部大图 banner + 标题/标签 + 积分价 + 剩余件数 + 「商品详情」富文本
+   + 底部「立即兑换」；确认页＝收货地址卡 + 商品卡 + 使用积分 + 合计 + 右下「确认兑换」。
+   两商城（club/gear）共用同一套页面，kind 区分接口。 */
+function meMallPickupList(it){
+  const self=Number(it.pickup_self)==null?1:Number(it.pickup_self)||0;
+  const mail=Number(it.pickup_mail)==null?1:Number(it.pickup_mail)||0;
+  const list=[];
+  if(self)list.push('self');
+  if(mail)list.push('mail');
+  return list;
+}
+async function meMallGoDetail(kind,id){
+  try{
+    const url=kind==='gear'
+      ?`/api/public/gear-mall/${id}?user_id=${USER}`
+      :`/api/public/clubs/${CLUB}/points-mall/${id}?user_id=${USER}`;
+    const d=await api(url);
+    pushMe('malldetail',{kind:kind,data:d});
+  }catch(e){ toast((e&&e.message)||'加载失败'); }
+}
+function meMallArtFallback(kind,title,pts){
+  return `<div class="pm-card__art"><span class="pm-card__art-kicker">${kind==='gear'?'远拓户外 · 装备积分兑换':'远拓户外 · 积分兑换'}</span>
+    <div class="pm-card__art-main"><b>${esc(String(pts))}</b><em>积分</em></div>
+    <span class="pm-card__art-pill">${esc(title)}</span></div>`;
+}
+SUB_ME.malldetail=function(){
+  return `<div id="meMallDetailBody"><div class="me-empty">正在加载…</div></div>`;
+};
+SUB_ME_AFTER.malldetail=async function(param){
+  const box=document.getElementById('meMallDetailBody'); if(!box)return;
+  const d=(param&&param.data)||null;
+  if(!d){ box.innerHTML=empty('加载失败','请返回重试'); return; }
+  window._mallDetail=param;
+  box.innerHTML=meMallDetailPaint(d);
+};
+function meMallDetailPaint(d){
+  const kind=d.kind||'club';
+  const it=d.item||{};
+  const pts=Number(it.gear_points_cost||it.points_cost||0);
+  const extra=Number(it.extra_price||0);
+  const stock=it.stock==null?null:Number(it.stock);
+  const myCount=Number(d.myCount||0);
+  const limit=it.per_user_limit?Number(it.per_user_limit):null;
+  const soldOut=stock!=null&&stock<=0;
+  const limitReached=limit!=null&&myCount>=limit;
+  const iu=String(it.image_url||'').trim();
+  const src=iu?(window.wImgSrc?window.wImgSrc(iu):iu):'';
+  const banner=src
+    ?`<img src="${esc(src)}" alt="" style="width:100%;display:block;object-fit:cover;aspect-ratio:1/1;background:#eef3ef" onerror="this.replaceWith(Object.assign(document.createElement('div'),{innerHTML:meMallArtFallback(kind,it.title||'',pts).trim()}))">`
+    :meMallArtFallback(kind,it.title||'',pts);
+  const pickups=meMallPickupList(it);
+  const badges=(limit?`<span style="font-size:11px;color:#156243;border:1px solid #15624344;border-radius:4px;padding:1px 6px">每人限购${limit}件</span>`:'')
+    +(it.item_type==='goods'?pickups.map(p=>`<span style="font-size:11px;color:#5b6b60;border:1px solid #e2e8e4;border-radius:4px;padding:1px 6px">${p==='mail'?'邮寄':'上门自取'}</span>`).join(''):'');
+  const detailHtml=window.mallSanitizeHtml(it.detail_html||'');
+  const detail=detailHtml
+    ?detailHtml
+    :(it.description?`<p style="color:#5b6b60;line-height:1.8">${esc(it.description)}</p>`:'<p style="color:#9aa8a0">暂无图文详情</p>');
+  const can=!soldOut&&!limitReached;
+  return `<div style="padding-bottom:86px">
+    <div style="margin:0 0 12px">${banner}</div>
+    <div style="background:#fff;border-radius:14px;margin:0 12px;padding:14px 16px">
+      <div style="font-size:17px;font-weight:800;color:#16241c;line-height:1.4">${esc(it.title||'')}</div>
+      <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badges}</div>
+      <div style="margin-top:10px;display:flex;align-items:baseline;gap:10px">
+        <span style="color:#156243;font-weight:800;font-size:20px">${pts} 积分</span>
+        ${extra>0?`<span style="color:#e67e22;font-size:14px">+ ¥${esc(extra)}</span>`:''}
+        <span style="margin-left:auto;color:#8a988f;font-size:12.5px">${stock==null?'库存充足':`剩余${stock}件`}</span>
+      </div>
+    </div>
+    <div style="background:#fff;border-radius:14px;margin:12px 12px 0;padding:14px 16px">
+      <div style="font-size:15px;font-weight:800;color:#16241c;margin-bottom:10px">商品详情</div>
+      <div style="font-size:14px;color:#37473f;overflow-wrap:break-word">${detail}</div>
+    </div>
+    <div style="position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(12px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #eef1ec;z-index:50">
+      <button type="button" ${can?'':'disabled'} onclick="meMallRedeemFromDetail(${can?'1':'0'})"
+        style="width:100%;padding:13px 0;border:0;border-radius:99px;background:${can?'linear-gradient(90deg,#1b7a54,#156243)':'#c3cfc8'};color:#fff;font-size:15.5px;font-weight:800;cursor:${can?'pointer':'default'}">
+        ${soldOut?'已兑完':limitReached?'已达每人限购上限':'立即兑换'}</button>
+    </div>
+  </div>`;
+}
+async function meMallRedeemFromDetail(){
+  const st=window._mallDetail||{};
+  const d=st.data||{}; const it=d.item||{};
+  if(it.item_type==='coupon'){
+    /* 券类：确认后直接兑换，券进券包 */
+    const pts=Number(it.points_cost||0);
+    if(!(await showConfirm({title:'确认兑换',message:`用 ${pts} 活动积分兑换「${it.title}」？兑换后自动发到你的优惠券。`})))return;
+    try{
+      const r=await api(`/api/public/clubs/${CLUB}/points-mall/${it.id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:USER})});
+      toast('兑换成功，券已发到你的优惠券'); ME.ts=0; await meLoadAll(true); popMe();
+    }catch(e){ toast((e&&e.message)||'兑换失败'); }
+    return;
+  }
+  pushMe('mallconfirm',{kind:st.kind||'club',data:d});
+}
+/* 订单确认页 */
+SUB_ME.mallconfirm=function(){
+  return `<div id="meMallConfirmBody"><div class="me-empty">正在加载…</div></div>`;
+};
+SUB_ME_AFTER.mallconfirm=async function(param){
+  const box=document.getElementById('meMallConfirmBody'); if(!box)return;
+  const d=(param&&param.data)||null;
+  if(!d){ box.innerHTML=empty('加载失败','请返回重试'); return; }
+  const it=d.item||{};
+  const pickups=meMallPickupList(it);
+  window._mallConfirm={kind:(param&&param.kind)||'club',d:d,ship:null,pickup:pickups[0]||'self'};
+  box.innerHTML=meMallConfirmPaint();
+};
+function meMallConfirmPaint(){
+  const st=window._mallConfirm||{};
+  const it=(st.d&&st.d.item)||{};
+  const pts=Number(it.gear_points_cost||it.points_cost||0);
+  const extra=Number(it.extra_price||0);
+  const pickups=meMallPickupList(it);
+  const iu=String(it.image_url||'').trim();
+  const src=iu?(window.wImgSrc?window.wImgSrc(iu):iu):'';
+  const shipBlock=pickups.includes('mail')?`<div style="background:#fff;border-radius:14px;margin:12px 12px 0;padding:14px 16px;cursor:pointer" onclick="meConfirmPickShip()">
+      <div style="display:flex;align-items:center"><span style="font-size:15px;font-weight:800;color:#16241c">收货地址</span>
+      <span style="margin-left:auto;color:#b7c2bb">›</span></div>
+      <div id="meConfirmShipLine" style="margin-top:8px;font-size:13.5px;color:${st.ship?'#16241c':'#9aa8a0'};line-height:1.6">${st.ship?`<b>${esc(st.ship.consignee)}</b> · ${esc(st.ship.phone)}<br>${esc(st.ship.line)}`:'请选择地址'}</div>
+    </div>`:'';
+  const pickupPills=pickups.length>1?`<div style="display:flex;gap:8px;margin-top:10px">
+      ${pickups.map(p=>`<button type="button" onclick="meConfirmPickup('${p}')" style="padding:7px 16px;border-radius:99px;font-size:13px;border:1.5px solid ${st.pickup===p?'#156243':'#e2e8e4'};background:${st.pickup===p?'#eaf5ef':'#fff'};color:${st.pickup===p?'#156243':'#5b6b60'};font-weight:700">${p==='mail'?'邮寄':'上门自取'}</button>`).join('')}
+    </div>`:'';
+  const selfNote=(st.pickup==='self')?`<div style="margin-top:8px;font-size:12.5px;color:#8a988f">上门自取：兑换后凭核销码到店领取</div>`:'';
+  const mailOk=st.pickup!=='mail'||st.ship;
+  return `<div style="padding-bottom:86px">
+    ${shipBlock}
+    <div style="background:#fff;border-radius:14px;margin:12px 12px 0;padding:14px 16px">
+      <div style="display:flex;gap:12px;align-items:center">
+        ${src?`<img src="${esc(src)}" style="width:64px;height:64px;border-radius:10px;object-fit:cover" onerror="this.remove()">`:''}
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14.5px;font-weight:700;color:#16241c">${esc(it.title||'')}</div>
+          <div style="margin-top:4px;color:#e05a4e;font-size:13px">${pts} 积分${extra>0?` + ¥${esc(extra)}`:''}</div>
+        </div>
+        <span style="color:#8a988f;font-size:13px">×1</span>
+      </div>
+      ${pickupPills}${selfNote}
+      <div style="border-top:1px solid #f0f3f0;margin-top:12px;padding-top:12px">
+        <div style="display:flex"><span style="color:#5b6b60;font-size:14px">使用积分</span><span style="margin-left:auto;color:#e05a4e;font-size:14px;font-weight:700">${pts} 积分</span></div>
+        ${extra>0?`<div style="display:flex;margin-top:8px"><span style="color:#5b6b60;font-size:14px">额外价格</span><span style="margin-left:auto;color:#e67e22;font-size:14px;font-weight:700">¥${esc(extra)}</span></div>`:''}
+        <div style="display:flex;margin-top:10px;align-items:baseline"><span style="color:#16241c;font-size:14px;font-weight:700">合计</span>
+          <span style="margin-left:auto;color:#16241c;font-size:17px;font-weight:800">${extra>0?`¥${esc(extra)} + ${pts}积分`:`¥0.00`}</span></div>
+      </div>
+    </div>
+    <div style="position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(12px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #eef1ec;z-index:50;display:flex;justify-content:flex-end">
+      <button type="button" onclick="meMallConfirmRedeem()" ${mailOk?'':'disabled'}
+        style="padding:12px 34px;border:0;border-radius:99px;background:${mailOk?'linear-gradient(90deg,#1b7a54,#156243)':'#c3cfc8'};color:#fff;font-size:15px;font-weight:800;cursor:${mailOk?'pointer':'default'}">确认兑换</button>
+    </div>
+  </div>`;
+}
+function meConfirmPickup(p){
+  if(!window._mallConfirm)return;
+  window._mallConfirm.pickup=p;
+  const box=document.getElementById('meMallConfirmBody');
+  if(box)box.innerHTML=meMallConfirmPaint();
+}
+async function meConfirmPickShip(){
+  const ship=await meShipPick();
+  if(!ship)return;
+  window._mallConfirm.ship=ship;
+  const box=document.getElementById('meMallConfirmBody');
+  if(box)box.innerHTML=meMallConfirmPaint();
+}
+async function meMallConfirmRedeem(){
+  const st=window._mallConfirm||{};
+  const it=(st.d&&st.d.item)||{};
+  if(st.pickup==='mail'&&!st.ship){ toast('请先选择收货地址'); return; }
+  const pts=Number(it.gear_points_cost||it.points_cost||0);
+  const extra=Number(it.extra_price||0);
+  const shipTxt=st.ship?`\n\n收货：${st.ship.consignee} ${st.ship.phone}\n${st.ship.line}`:(st.pickup==='self'?'\n\n到店自取，凭核销码领取':'');
+  if(!(await showConfirm({title:'确认兑换',message:`用 ${pts} 积分${extra>0?` + ¥${extra}`:''} 兑换「${it.title}」？积分一旦兑换不可退回。${shipTxt}`})))return;
+  const body={userId:USER,pickup:st.pickup,
+    shipName:st.ship?st.ship.consignee:'',shipPhone:st.ship?st.ship.phone:'',shipAddress:st.ship?st.ship.line:''};
+  try{
+    const r=st.kind==='gear'
+      ?await api(`/api/public/gear-mall/${it.id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+      :await api(`/api/public/clubs/${CLUB}/points-mall/${it.id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    ME.ts=0; await meLoadAll(true);
+    /* 回到商城列表（弹掉确认页 + 详情页） */
+    if(meStack.length&&meStack[meStack.length-1].k==='mallconfirm')meStack.pop();
+    if(meStack.length&&meStack[meStack.length-1].k==='malldetail')meStack.pop();
+    window.__meCurSub=meStack[meStack.length-1]||null; renderMeSub();
+    if(r&&r.code) showAlert({title:'兑换成功',message:`核销码：${r.code}\n\n${st.pickup==='mail'?'实物将寄往你预留的地址。':'请凭核销码到店使用。'}可在「我的兑换」中随时查看。`});
+    else toast('兑换成功');
+  }catch(e){ toast((e&&e.message)||'兑换失败'); }
+}
 
 /* ── 头像（2026-10-31）：两种方案 —— 自定义上传 / 自动同步微信头像 ──────────────
    显示优先级：自定义 avatar_url > 微信 wechat_avatar_url > 首字母。

@@ -982,6 +982,11 @@ CREATE TABLE IF NOT EXISTS points_mall_items (
   ref_id INTEGER,
   status TEXT NOT NULL DEFAULT 'active',
   sort INTEGER NOT NULL DEFAULT 0,
+  extra_price REAL NOT NULL DEFAULT 0,         -- 2026-12-10 参考截图改版：额外价格（元，积分外需另付）
+  per_user_limit INTEGER,                      -- 每人限购件数（NULL = 不限）
+  pickup_self INTEGER NOT NULL DEFAULT 1,      -- 领取方式：上门自取
+  pickup_mail INTEGER NOT NULL DEFAULT 1,      -- 领取方式：邮寄
+  detail_html TEXT,                            -- 商品详情富文本（后台编辑器产出，白名单净化后展示）
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(club_id) REFERENCES clubs(id)
@@ -1003,6 +1008,8 @@ CREATE TABLE IF NOT EXISTS points_mall_redemptions (
   ship_name TEXT,                              -- 2026-12-10 实物邮寄：兑换时快照的收货人
   ship_phone TEXT,
   ship_address TEXT,
+  pickup TEXT,                                 -- 领取方式快照：mail=邮寄 / self=上门自取（goods 类）
+  extra_price REAL NOT NULL DEFAULT 0,         -- 额外价格快照（元）
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(club_id) REFERENCES clubs(id),
   FOREIGN KEY(item_id) REFERENCES points_mall_items(id),
@@ -2927,6 +2934,11 @@ CREATE TABLE IF NOT EXISTS gear_mall_items (
   stock INTEGER,                               -- NULL = 不限库存
   status TEXT NOT NULL DEFAULT 'active',
   sort INTEGER NOT NULL DEFAULT 0,
+  extra_price REAL NOT NULL DEFAULT 0,         -- 2026-12-10 参考截图改版：额外价格（元）
+  per_user_limit INTEGER,                      -- 每人限购件数（NULL = 不限）
+  pickup_self INTEGER NOT NULL DEFAULT 1,      -- 领取方式：上门自取
+  pickup_mail INTEGER NOT NULL DEFAULT 1,      -- 领取方式：邮寄
+  detail_html TEXT,                            -- 商品详情富文本
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -2946,6 +2958,8 @@ CREATE TABLE IF NOT EXISTS gear_mall_redemptions (
   ship_name TEXT,                              -- 2026-12-10 实物邮寄：兑换时快照的收货人
   ship_phone TEXT,
   ship_address TEXT,
+  pickup TEXT,                                 -- 领取方式快照：mail=邮寄 / self=上门自取（goods 类）
+  extra_price REAL NOT NULL DEFAULT 0,         -- 额外价格快照（元）
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(item_id) REFERENCES gear_mall_items(id),
   FOREIGN KEY(user_id) REFERENCES users(id)

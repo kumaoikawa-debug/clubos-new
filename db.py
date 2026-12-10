@@ -220,6 +220,15 @@ def _run_compat_migrations(c):
         _ensure_column(c,_t,'ship_name','ship_name TEXT')
         _ensure_column(c,_t,'ship_phone','ship_phone TEXT')
         _ensure_column(c,_t,'ship_address','ship_address TEXT')
+        _ensure_column(c,_t,'pickup','pickup TEXT')
+        _ensure_column(c,_t,'extra_price','extra_price REAL NOT NULL DEFAULT 0')
+    # 2026-12-10 参考截图改版：两商城商品表补「额外价格 / 每人限购 / 领取方式 / 富文本详情」
+    for _t in ('points_mall_items','gear_mall_items'):
+        _ensure_column(c,_t,'extra_price','extra_price REAL NOT NULL DEFAULT 0')
+        _ensure_column(c,_t,'per_user_limit','per_user_limit INTEGER')
+        _ensure_column(c,_t,'pickup_self','pickup_self INTEGER NOT NULL DEFAULT 1')
+        _ensure_column(c,_t,'pickup_mail','pickup_mail INTEGER NOT NULL DEFAULT 1')
+        _ensure_column(c,_t,'detail_html','detail_html TEXT')
     _ensure_column(c,'products','is_featured','is_featured INTEGER NOT NULL DEFAULT 0')
     _ensure_column(c,'users','platform_member','platform_member INTEGER NOT NULL DEFAULT 0')
     _ensure_column(c,'users','platform_member_since','platform_member_since TEXT')
