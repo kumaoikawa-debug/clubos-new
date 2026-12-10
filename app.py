@@ -24,6 +24,7 @@ from ai_engine import (generate_activity, generate_channel, regenerate_detail, d
                        _DETAIL_STYLES, normalize_checklist_groups, _sanitize_promo_html)
 from image_gen import generate_hero, save_hero_image, build_hero_prompt
 from longpic import generate_longpic, build_fact_pack
+import wechat_longpic
 from image_caption import caption_media, caption_lines, persist_captions
 from ocr import ocr_image_text
 from ai_billing import ensure_credits, charge_credits, credit_cost
@@ -2375,7 +2376,9 @@ async def channel_generate(club_id:int,activity_id:int,channel:str):
     # recap（活动回顾）2026-10-18 起不再是宣发渠道：它属于「活动结束之后」的独立流程，
     # 素材是事后上传的现场照片与文案，走 POST .../activities/{id}/recap。
     if channel not in {'wechat','xhs','poster','longpic'}: raise HTTPException(400,'unsupported channel')
-    ensure_credits(club_id,channel)
+    # wechat（公众号长图，2026-12-10 起）不再调模型 → 不校验也不扣 Credits；
+    # 其余渠道仍照旧走 AI 计费闸。
+    if channel!='wechat': ensure_credits(club_id,channel)
     with conn() as c:a=row(c.execute('SELECT * FROM activities WHERE id=? AND club_id=?',(activity_id,club_id)))
     if not a: raise HTTPException(404,'活动不存在')
     master=jload(a['activity_master_json'],{});detail=jload(a['detail_json'],{})
@@ -2414,6 +2417,17 @@ async def channel_generate(club_id:int,activity_id:int,channel:str):
         asyncio.create_task(_longpic_job(club_id,activity_id,master,detail,
                                          source_text,cover_url,seed,persist_master=master_full))
         return {'pending':True,'channel':'longpic','activityId':activity_id,'status':'running'}
+
+    # ══「公众号长图」走确定性排版管线（2026-12-10，老板定的）══
+    # 不再单独让模型重写一遍：活动详情里已经有全部一手信息（活动内容 / 行程 / 费用 /
+    # 清单 / 领队 / 团期 / 价格 / 注意事项），直接按长图版式排版。
+    # 排版权依旧在代码侧（longpic_template 同一套组件），不产生 AI Credits 计费。
+    if channel=='wechat':
+        html,doc=wechat_longpic.render(club_id,activity_id,master,detail,cover_url,seed=activity_id)
+        _t=str(doc.get('title') or '公众号长图')
+        with conn() as c:c.execute('INSERT INTO content_assets(club_id,activity_id,channel,title,body_json) VALUES(?,?,?,?,?)',(
+            club_id,activity_id,channel,_t,jdump({'html':html,'route':'detail-longimg','title':_t})))
+        return {'html':html,'route':'detail-longimg','title':_t}
 
     try: content,usage=await generate_channel(club_id,master,detail,channel,cover_url=cover_url,source_text=source_text)
     except AIGatewayError as e: raise HTTPException(502,str(e))

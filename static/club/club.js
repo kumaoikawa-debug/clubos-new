@@ -1403,7 +1403,7 @@ async function loadContent(){
   currentActivity=a;
   const cards=[
     ['longpic','智能宣传长图','按活动主题与照片自由编排长图，每场版式不同，可预览、复制和下载高清图片'],
-    ['wechat','微信公众号图文','智能重排公众号阅读节奏；生成后可直接预览，并一键复制带格式图文到公众号编辑器'],
+    ['wechat','公众号长图','一键把活动详情的全部信息（活动内容 / 行程 / 费用说明 / 出行清单 / 领队 / 团期价格 / 注意事项）排版成一张 750px 长图；不调用智能、不扣 Credits，生成后可预览、下载高清图、复制到公众号'],
     ['xhs','小红书图文','文案为主：独立标题、Hook、正文与话题标签可直接复制走；另出一张 1080×1440 首页海报，并把其余现场照片裁成 3:4 九宫格配图'],
     ['poster','活动招募海报','用活动真实封面 + 智能文案在本地合成 1080×1440 海报，可直接下载'],
     ['hero','智能主视觉海报','零上传也能生成一张符合活动调性的户外主视觉，自动设为活动封面，详情页与长图直接采用'],
@@ -1513,6 +1513,8 @@ async function genChannel(ch,id){
     // 公众号同一档计，所以这里把这件事对老板讲明白，而不是事后解释。
     const msg = ch==='longpic'
       ? '系统会读取这场活动的真实资料并调用智能：先识别每张照片的内容（剔除地图截图与不属于本活动的照片），再由模型自行排版成一张 750px 长图。过程中产生 智能 Credits 计费，生成后可直接预览、下载 2 倍图、复制图文。'
+      : ch==='wechat'
+      ? '将直接读取这场活动的详情资料（活动内容 / 行程 / 费用 / 清单 / 领队 / 团期价格 / 注意事项），排版成一张 750px 长图。不调用智能、不扣 Credits，生成后可预览、下载 2 倍图、复制图文。'
       : '系统会读取这场活动的真实资料并调用一次智能，产生一次 智能 Credits 计费。生成后直接给成品，可以复制 / 下载。';
     if(window.uxConfirm&&!await uxConfirm({title:'生成'+channelLabel(ch)+'内容',
       message:msg,confirmText:'开始生成'}))return;
@@ -3827,7 +3829,7 @@ const LED_PAGE=20;
 const LED_QUICK=[{k:'today',label:'今天'},{k:'7d',label:'近 7 天'},{k:'30d',label:'近 30 天'},{k:'month',label:'本月'},{k:'all',label:'全部'}];
 /* 任务名与 channel-render.js 的 LABEL 对齐：渠道生成时 task_type 直接就是渠道 id
    （wechat/xhs/poster/recap），只认 detail 会把英文 id 直接甩给用户。 */
-const LED_TASK={detail:'活动详情生成',wechat:'微信公众号图文',xhs:'小红书图文',poster:'活动招募海报',recap:'活动回顾'};
+const LED_TASK={detail:'活动详情生成',wechat:'公众号长图',xhs:'小红书图文',poster:'活动招募海报',recap:'活动回顾'};
 const LED_TYPE={subscription:'套餐额度',topup:'充值',consume:'智能消耗',mall_reward:'商城奖励',
   mall_reward_reverse:'奖励冲回',debt_recovery:'欠账抵扣',adjustment:'平台调整',refund:'退款'};
 const LED_WD=['周日','周一','周二','周三','周四','周五','周六'];

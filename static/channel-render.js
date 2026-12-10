@@ -12,7 +12,7 @@
 (function () {
   'use strict';
 
-  var LABEL = { wechat: '微信公众号图文', longpic: 'AI 宣传长图', xhs: '小红书图文', poster: '活动招募海报', recap: '活动回顾' };
+  var LABEL = { wechat: '公众号长图', longpic: 'AI 宣传长图', xhs: '小红书图文', poster: '活动招募海报', recap: '活动回顾' };
   var ICON = { wechat: '📰', longpic: '🖼', xhs: '📕', poster: '🎽', recap: '📷' };
   var _chSeq = 0;   /* 成品预览层标题 id 计数：叠开两层时 aria-labelledby 不能撞名 */
   var _posterCycle = 0;  /* 海报版式确定性循环计数：避免随机抽到最素版式 */
@@ -2273,7 +2273,11 @@
     var canvases = [];
 
     // ══ AI 宣传长图：模型直出版式，沙箱预览 + 导出 PNG + 复制图文 ══
-    if (channel === 'longpic') {
+    /* 公众号长图（2026-12-10）：wechat 渠道的新成品是 {html,route:'detail-longimg'}，
+       与 longpic 同构（{{media:ref}} 占位符 + 固定版式），直接复用同一套
+       iframe 预览 / 下载 2 倍图 / 复制图文管线。旧版公众号图文成品（无 html 字段）
+       仍走下方原有的富文本渲染路径，历史内容不受影响。 */
+    if (channel === 'longpic' || (channel === 'wechat' && data.html)) {
       if (!data.html) {
         stage.innerHTML = '<div class="ch-missing"><div class="ch-missing-mark">🖼</div>' +
           '<h3>这次没有拿到可用的排版内容</h3>' +
@@ -2315,6 +2319,8 @@
       var bits;
       if (route === 'mock') {
         bits = '演示模式（未接入模型，仅展示版式骨架）。';
+      } else if (route === 'detail-longimg') {
+        bits = '直接按活动详情的全部信息（活动内容 / 行程 / 费用 / 清单 / 领队 / 团期价格 / 注意事项）固定排版，不经过模型，不扣 Credits。';
       } else if (route === 'model-html') {
         bits = '按这场活动的主题、照片与信息量自由编排，每场版式不同。';
       } else {
