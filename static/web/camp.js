@@ -735,7 +735,7 @@ function _shortSlogan(c){
     .replace(/\s+/g,' ').trim();
   return s.length>30?s.slice(0,30)+'…':s;
 }
-function _tplName(id){return ({classic:'经典图文',magazine:'杂志大图',spec:'参数优先',story:'营地叙事长图'}[id]||'经典图文');}
+function _tplName(id){return ({classic:'经典图文',magazine:'杂志大图',spec:'参数优先',story:'营地叙事长图',guide:'场地导览'}[id]||'经典图文');}
 function _aiMedia(d){
   /* 优先用 AI 生成时登记的媒体池（含上传资料图）；老数据回退到商品图廊 */
   const ai=d&&d.aiDetail;
@@ -750,10 +750,87 @@ function _paintHighlights(d){
   if(!ai||!Array.isArray(ai.highlights)||!ai.highlights.length)return '';
   return '<div class="cp-dt__hl">'+ai.highlights.map(h=>'<span class="cp-chip">'+esc(String(h))+'</span>').join('')+'</div>';
 }
+/* ── 2026-12-10 杂志式图文详情渲染器 ─────────────────────────────────────────
+   参考用户提供的两种长图排版（杂志叙事 / 场地导览），把 AI 的结构化 sections
+   渲染成有封面、章节序号、中英双标题、图文交替与多图拼贴的杂志页。
+   只在「有结构化 sections」时启用；纯手动富文本（detailHtml）仍走 _campRichHtml。 */
+const CP_MG_EN={
+  '写在前面':'THE STORY','初见营地':'FIRST SIGHT','实地概览':'OVERVIEW','一眼看见':'AT A GLANCE',
+  '安营扎寨':'STAY OVER','空间与规格':'SPACE & SPECS','逐水而行':'BY THE WATER','玩乐体验':'EXPERIENCE',
+  '使用体验':'IN USE','围炉烟火':'CAMPFIRE','相伴时光':'TOGETHER','出行须知':'GOOD TO KNOW',
+  '规则与提示':'NOTES','到店须知':'BEFORE YOU COME','现场实景':'ON SITE','规格与配置':'SPECS',
+  '使用说明':'HOW TO','租借与退改':'RENTAL & RETURN','位置与交通':'LOCATION','设施与服务':'FACILITIES'
+};
+function _cpMgEn(h){return CP_MG_EN[String(h||'').trim()]||'';}
+function _cpMgFig(x,cls){
+  /* 图注只用干净的短说明；AI 的画面观察（含像素/取景参数）是写作素材，不展示给顾客。 */
+  let cap=String(x.cap||'').trim();
+  if(/照片（\d+×\d+）|建议取景焦点|画面关键词/.test(cap))cap='';
+  return '<figure class="cp-mg__fig'+(cls||'')+'"><img src="'+esc(x.u)+'" alt="" loading="lazy"'+_focalStyle(x.f)+'>'
+    +(cap?'<figcaption>'+esc(cap.slice(0,32))+'</figcaption>':'')+'</figure>';
+}
+function _cpMagazineHtml(ai,d){
+  const media=_aiMedia(d);
+  const secs=Array.isArray(ai.sections)?ai.sections:[];
+  const tpl=['classic','magazine','spec','story','guide'].indexOf(String(ai.templateId||'classic'))>=0?String(ai.templateId):'classic';
+  const name=String((d&&(d.name||d.title))||'')||'营地';
+  const sub=String(ai.subtitle||d.subtitle||'');
+  /* 封面：优先 AI 指定的 coverIndex 图，否则第一张媒体；无媒体时用纯色渐变兜底 */
+  const ci=Math.max(0,Math.min(media.length-1,Number(ai.coverIndex)||0));
+  const cover=media[ci]||media[0]||null;
+  const hl=Array.isArray(ai.highlights)?ai.highlights.filter(Boolean).slice(0,6):[];
+  const first=secs[0]||{};
+  const rest=secs.slice(1);
+  const coverHero=cover
+    ? '<div class="cp-mg__cover"><img src="'+esc(cover.u)+'" alt=""'+_focalStyle(cover.f)+'><div class="cp-mg__covermask"></div>'
+      + '<div class="cp-mg__covercopy"><div class="cp-mg__eyebrow">'+esc(_cpMgEn(first.headline)||'OUTDOOR · CAMP')+'</div>'
+      + '<h1>'+esc(name)+'</h1>'+(sub?'<p>'+esc(sub.slice(0,42))+'</p>':'')+'</div></div>'
+    : '<div class="cp-mg__cover cp-mg__cover--plain"><div class="cp-mg__covercopy"><div class="cp-mg__eyebrow">OUTDOOR · CAMP</div>'
+      + '<h1>'+esc(name)+'</h1>'+(sub?'<p>'+esc(sub.slice(0,42))+'</p>':'')+'</div></div>';
+  const lead=(first.headline||first.body)
+    ? '<section class="cp-mg__lead"><div class="cp-mg__leadmark">'+esc(_cpMgEn(first.headline)||'THE STORY')+'</div>'
+      + (first.headline?'<h2>'+esc(String(first.headline))+'</h2>':'')
+      + (first.body?'<p>'+esc(String(first.body))+'</p>':'')+'</section>':'';
+  const blocks=rest.map((sec,i)=>{
+    const refs=Array.isArray(sec.mediaRefs)?sec.mediaRefs:[];
+    const imgs=refs.map(k=>media[Number(k)]).filter(Boolean);
+    const layout=['full','split','grid','text'].indexOf(sec.layout)>=0?sec.layout:'grid';
+    const en=_cpMgEn(sec.headline);
+    const head=(sec.headline||en)
+      ? '<div class="cp-mg__chead"><span class="cp-mg__num">'+String(i+2).padStart(2,'0')+'</span>'
+        +'<div><h3>'+esc(String(sec.headline||''))+'</h3>'+(en?'<em>'+esc(en)+'</em>':'')+'</div></div>':'';
+    let body='';
+    if(layout==='text'){
+      body='<div class="cp-mg__text"><p>'+esc(String(sec.body||''))+'</p>'
+        +(imgs.length?imgs.map(x=>_cpMgFig(x)).join(''):'')+'</div>';
+    }else if(layout==='split'){
+      const it=imgs.slice(0,2);
+      body='<div class="cp-mg__split">'+(it[0]?_cpMgFig(it[0],' cp-mg__fig--lg'):'')
+        +'<div class="cp-mg__splittext"><p>'+esc(String(sec.body||''))+'</p>'+(it[1]?_cpMgFig(it[1],' cp-mg__fig--sm'):'')+'</div></div>';
+    }else if(layout==='full'){
+      body='<div class="cp-mg__full">'+(imgs[0]?_cpMgFig(imgs[0]):'')
+        +'<p>'+esc(String(sec.body||''))+'</p>'+(imgs.slice(1).map(x=>_cpMgFig(x)).join(''))+'</div>';
+    }else{
+      body='<div class="cp-mg__grid'+(imgs.length===1?' cp-mg__grid--one':'')+'">'
+        +imgs.slice(0,4).map(x=>_cpMgFig(x)).join('')+'</div>'
+        +(sec.body?'<p class="cp-mg__gridnote">'+esc(String(sec.body))+'</p>':'');
+    }
+    return '<section class="cp-mg__sec cp-mg__sec--'+layout+'">'+head+body+'</section>';
+  }).join('');
+  const hlBar=hl.length?'<div class="cp-mg__hl">'+hl.map(h=>'<span>'+esc(String(h))+'</span>').join('')+'</div>':'';
+  return '<div class="cp-mg cp-mg--'+tpl+'">'+coverHero
+    +'<div class="cp-mg__body">'+hlBar+lead+blocks
+      +'<div class="cp-mg__end"><span>CLUBOS · OUTDOOR CAMP</span><i></i><span>'+esc(name)+'</span></div>'
+    +'</div></div>';
+}
 function _paintAiSections(d){
   const ai=d.aiDetail;
   if(!ai||!Array.isArray(ai.sections)||!ai.sections.length)return '';
-  const tpl=['classic','magazine','spec','story'].indexOf(String(ai.templateId||'classic'))>=0?String(ai.templateId):'classic';
+  /* 结构化版式：杂志渲染；用户手动富文本（detailHtml 拍平段）仍由调用方走 _campRichHtml */
+  if(ai.templateId||ai.sections.some(s=>s&&s.layout&&s.layout!=='text')||ai.sections.length>=3){
+    return _cpMagazineHtml(ai,d);
+  }
+  const tpl=['classic','magazine','spec','story','guide'].indexOf(String(ai.templateId||'classic'))>=0?String(ai.templateId):'classic';
   const media=_aiMedia(d);
   const blocks=(ai.sections||[]).map(sec=>{
     const refs=Array.isArray(sec.mediaRefs)?sec.mediaRefs:[];
@@ -832,9 +909,12 @@ function _paintIntro(){
   const fac=(c.facilities||[]).map(f=>'<span class="cp-chip">'+esc(String(f))+'</span>').join('');
   const rules=_introRules(c,ai);
   const richHtml=_campRichHtml(ai.detailHtml);
-  const hasRich=!!richHtml;
+  /* 2026-12-10：AI 结构化版式优先于手动富文本预览。
+     过去只要有 detailHtml 就走富文本（拍平的纯文字+图片），杂志版式渲染器被架空——正是「太丑」的根因。 */
+  const structured=!!(ai.sections&&ai.sections.length>=2&&(ai.templateId||ai.sections.some(s=>s&&s.layout&&s.layout!=='text')));
+  const hasRich=!structured&&!!richHtml;
   const hasRichImg=richHtml.indexOf('<img')>=0;
-  const hasAi=hasRich||!!(ai.sections&&ai.sections.length);
+  const hasAi=structured||hasRich||!!(ai.sections&&ai.sections.length);
   const html='<div class="cp-intro" id="cpIntro">'
     /* #867：除顶部返回栏外，再给一个压在头图上的悬浮返回点。手机上头图占满首屏，
        用户不必先滚回顶部找返回；两个入口都走 campCloseIntro()。 */
@@ -843,13 +923,14 @@ function _paintIntro(){
     + '<div class="cp-lv__bar"><button class="cp-lv__back" type="button" onclick="campCloseIntro()">'+CP_ICON.back+'</button>'
       + '<span class="cp-lv__title">营地介绍</span><span class="cp-intro__barspace"></span></div>'
     + '<div class="cp-intro__scroll">'
-      + (hero?'<div class="cp-intro__hero"><img src="'+esc(hero)+'" alt=""'+_focalStyle(c.coverFocal||(pool[0]&&pool[0].f))+'>'
+      + (!structured&&hero?'<div class="cp-intro__hero"><img src="'+esc(hero)+'" alt=""'+_focalStyle(c.coverFocal||(pool[0]&&pool[0].f))+'>'
         + '<div class="cp-intro__herocap"><h1>'+esc(c.name||'营地')+'</h1><p>'+esc(_shortSlogan(c))+'</p></div></div>':'')
-      + '<div class="cp-intro__body">'
-        + (hl?'<div class="cp-intro__chips">'+hl+'</div>':'')
-        + (ai.description&&!hasRich?'<p class="cp-intro__lead">'+esc(String(ai.description))+'</p>':'')
-        + (!hasRichImg&&figs?'<div class="cp-intro__block"><h3>营地实景 · '+pool.length+' 张</h3><div class="cp-intro__gallery">'+figs+'</div></div>':'')
-        + (hasRich?'<div class="cp-intro__block"><h3>图文详情</h3><div class="cp-intro__rich">'+richHtml+'</div></div>':_paintAiSections(c))
+      + '<div class="cp-intro__body'+(structured?' cp-intro__body--mg':'')+'">'
+        + (!structured&&hl?'<div class="cp-intro__chips">'+hl+'</div>':'')
+        + (ai.description&&!hasRich&&!structured?'<p class="cp-intro__lead">'+esc(String(ai.description))+'</p>':'')
+        + (!hasRichImg&&!structured&&figs?'<div class="cp-intro__block"><h3>营地实景 · '+pool.length+' 张</h3><div class="cp-intro__gallery">'+figs+'</div></div>':'')
+        + (structured?'<div class="cp-intro__richwrap">'+_cpMagazineHtml(ai,c)+'</div>'
+          :(hasRich?'<div class="cp-intro__block"><h3>图文详情</h3><div class="cp-intro__rich">'+richHtml+'</div></div>':_paintAiSections(c)))
         + (fac?'<div class="cp-intro__block"><h3>设施与服务</h3><div class="cp-dt__chips">'+fac+'</div></div>':'')
         + (rules?'<div class="cp-intro__block"><h3>营地须知</h3>'+rules+'</div>':'')
         + (!hasAi?'<div class="cp-intro__block"><p class="cp-intro__empty">营地方还没有填写详细介绍。可在后台「图文详情」编辑框里手动排版，或升级到智能版后用 AI 一键生成。</p></div>':'')
@@ -889,7 +970,9 @@ function _paintDetail(){
   const imgs=pairs.length?pairs.map(x=>'<img src="'+esc(x.u)+'" alt=""'+_focalStyle(x.f)+'>').join('')
     :'<div class="cp-dt__ph"></div>';
   const fac=(d.facilities||[]).map(f=>'<span class="cp-chip">'+esc(String(f))+'</span>').join('');
-  const hasAi=!!(d.aiDetail&&Array.isArray(d.aiDetail.sections)&&d.aiDetail.sections.length);
+  const aiD=d.aiDetail||{};
+  const structured=!!(aiD.sections&&aiD.sections.length>=2&&(aiD.templateId||aiD.sections.some(s=>s&&s.layout&&s.layout!=='text')));
+  const hasAi=structured||!!(d.aiDetail&&Array.isArray(d.aiDetail.sections)&&d.aiDetail.sections.length);
   const para=hasAi?'':String(d.detailText||d.description||'').split(/\n+/).filter(Boolean)
     .map(t=>'<p>'+esc(t)+'</p>').join('');
   const isPitch=d.kind==='pitch';
@@ -909,7 +992,7 @@ function _paintDetail(){
     + '<div class="cp-dt__top"><button type="button" onclick="campCloseDetail()">'+CP_ICON.back+'</button>'
       + '<span>商品详情</span><button type="button" onclick="campOpenCheckout()" aria-label="清单">'+CP_ICON.cart+'</button></div>'
     + '<div class="cp-dt__scroll">'
-      + '<div class="cp-dt__gallery">'+imgs+'</div>'
+      + (structured?'':'<div class="cp-dt__gallery">'+imgs+'</div>')
       + '<div class="cp-dt__head"><div class="cp-dt__kicker">'+esc(isPitch?'PITCH / 营位':(d.kind==='rental'?'RENTAL / 装备租赁':'STORE / 营地小站'))+'</div>'
         + '<h2>'+esc(d.name||'营地商品')+'</h2>'
         + (d.subtitle?'<p class="cp-dt__sub">'+esc(d.subtitle)+'</p>':'')
@@ -923,7 +1006,7 @@ function _paintDetail(){
       + (plans?_rentalPlanBlock(plans):'')
       + (fac?'<div class="cp-dt__block"><h3>设施与服务</h3><div class="cp-dt__chips">'+fac+'</div></div>':'')
       + (para?'<div class="cp-dt__block"><h3>商品详情</h3><div class="cp-dt__rich">'+para+'</div></div>':'')
-      + _paintAiSections(d)
+      + (structured?'<div class="cp-dt__mgwrap">'+_cpMagazineHtml(aiD,d)+'</div>':_paintAiSections(d))
       + '<div class="cp-dt__block"><h3>预订须知</h3>'+_detailPolicies(d)+'</div>'
       + '<div class="cp-dt__safe">ClubOS 营地 · 价格与会员权益由系统实时计算</div>'
     + '</div>'

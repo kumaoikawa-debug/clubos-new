@@ -208,6 +208,19 @@ def _local_detail(*, base: dict, source_text: str, media: list[dict],
                     + '把平凡的日子过得有声有色。'
                     + (f' 照片里有{scene}。' if scene else '')
                     + ' 亲子与团体项目以现场安排为准。')[:400]
+        if re_search(headline, '位置与交通|到达|交通| how to get'):
+            addr = str(base.get('address') or '').strip()
+            return ((f'营地位置：{addr}。' if addr else '营地具体位置与导航信息以预订确认后发送的地址为准。')
+                    + ' 到达方式、停车位置与最近公共交通站点，请提前与营地确认；'
+                    + ' 山区路段建议白天抵达，夜间注意行车安全。')[:400]
+        if re_search(headline, '总平|分区|特色天幕|特色展示|天幕展示'):
+            return ((f'照片里是{scene}。' if scene else '现场区域划分清晰。')
+                    + (f' 现场可见{"、".join(facilities[:6])}。' if facilities else '')
+                    + ' 各区域的具体位置与开放范围以到店导览图为准，旺季分区可能调整。')[:400]
+        if re_search(headline, '服务与餐饮|餐饮|美食|下午茶|自助早餐|餐食'):
+            return ('营地提供餐饮与配套服务，具体供应时段、菜单与收费以现场公示为准；'
+                    + (f' 照片里是{scene}。' if scene else '')
+                    + ' 可自带食材的区域与炉具使用规则请到店咨询工作人员。')[:400]
         if re_search(headline, '须知|提示|规则|退改'):
             return (rule_txt + ' 请在预订日期携带订单号或预留手机号到店办理。')[:400]
         if re_search(headline, '概览|一眼|实拍|实景|看见'):

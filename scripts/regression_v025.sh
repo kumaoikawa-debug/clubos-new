@@ -251,3 +251,9 @@ python tests/activity_minicode_smoke.py
 # 俱乐部自建券的 claimChannel 派生 claim_mode、进 C 端可领取、owner_club_id 隔离、
 # 领取成本归属俱乐部、限领幂等；自带临时库隔离，不碰项目真库。
 python tests/coupon_claim_channel_smoke.py
+
+# ── 2026-12-10 · 营地 AI 杂志式图文详情版式 ──────────────────────────────────
+# AI 结构化版式（templateId / sections[].layout / mediaRefs）必须完整保留到 C 端，
+# 不被手动富文本拍平覆盖；guide「场地导览」模板注册 / 配图配额 / 位置段用真实地址。
+# 自带临时库隔离，不碰项目真库。
+python tests/test_camp_magazine_layout.py

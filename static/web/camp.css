@@ -669,3 +669,93 @@ body.cp-lock .web-top{display:none!important}
 .cp-order__delbtn{border:1px solid #f0d3d4;background:#fff;color:#c0393f;border-radius:999px;
   padding:4px 12px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;line-height:1.6}
 .cp-order__delbtn:active{background:#fdecec}
+
+/* ==========================================================================
+   2026-12-10 杂志式图文详情（cp-mg-*）
+   参考两种长图排版：杂志叙事（封面大图+章节序号+中英双标题+图文交替）
+   与场地导览（多图拼贴+数据亮点条）。仅作用于 AI 结构化版式区。
+   ========================================================================== */
+.cp-page .cp-mg,.cp-intro .cp-mg,.cp-detail .cp-mg{
+  --mg-ink:#161d19;--mg-ink2:#48564e;--mg-mute:#8c9a91;--mg-line:#e4ebe6;
+  --mg-green:#17543a;--mg-sand:#f2f4ef;--mg-paper:#fff;
+  background:var(--mg-paper);color:var(--mg-ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.cp-intro__richwrap .cp-mg,.cp-dt__mgwrap .cp-mg{margin:0}
+/* 封面 */
+.cp-mg__cover{position:relative;min-height:280px;height:46vh;max-height:420px;overflow:hidden;background:#1a3a2a}
+.cp-mg__cover>img{width:100%;height:100%;object-fit:cover}
+.cp-mg__covermask{position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,24,15,.10) 0%,rgba(8,24,15,.06) 38%,rgba(8,24,15,.78) 100%)}
+.cp-mg__covercopy{position:absolute;left:0;right:0;bottom:0;padding:0 22px 26px;color:#fff}
+.cp-mg__eyebrow{font-size:10px;font-weight:700;letter-spacing:.28em;text-transform:uppercase;
+  color:rgba(255,255,255,.9);margin-bottom:10px;display:flex;align-items:center;gap:9px}
+.cp-mg__eyebrow:before{content:"";width:22px;height:1px;background:currentColor;opacity:.8}
+.cp-mg__covercopy h1{margin:0;font-size:32px;font-weight:800;letter-spacing:-.01em;line-height:1.15;
+  text-shadow:0 2px 14px rgba(0,0,0,.35)}
+.cp-mg__covercopy p{margin:9px 0 0;font-size:12.5px;line-height:1.6;color:rgba(255,255,255,.92);
+  max-width:90%;text-shadow:0 1px 8px rgba(0,0,0,.4)}
+.cp-mg__cover--plain{background:linear-gradient(140deg,#204b34,#3d7a55 55%,#8fb08a)}
+.cp-mg__cover--plain .cp-mg__covercopy{padding-top:200px}
+/* 正文容器 */
+.cp-mg__body{padding:20px 18px 34px}
+/* 亮点数据条 */
+.cp-mg__hl{display:flex;flex-wrap:wrap;gap:7px;margin:2px 0 22px}
+.cp-mg__hl span{display:inline-flex;align-items:center;padding:6px 12px;border-radius:99px;
+  background:var(--mg-sand);color:var(--mg-green);font-size:11px;font-weight:700;letter-spacing:.02em}
+.cp-mg__hl span:before{content:"✦";font-size:9px;margin-right:5px;opacity:.7}
+/* 引言段 */
+.cp-mg__lead{margin:0 0 26px;padding:0 2px}
+.cp-mg__leadmark{font-size:10px;font-weight:800;letter-spacing:.24em;color:var(--mg-green);margin-bottom:8px}
+.cp-mg__lead h2{margin:0 0 10px;font-size:23px;font-weight:800;letter-spacing:-.01em;line-height:1.28}
+.cp-mg__lead p{margin:0;font-size:14px;line-height:2;color:var(--mg-ink2)}
+/* 章节 */
+.cp-mg__sec{padding:24px 0;border-top:1px solid var(--mg-line)}
+.cp-mg__sec:first-of-type{border-top:0}
+.cp-mg__chead{display:flex;align-items:flex-start;gap:13px;margin-bottom:16px}
+.cp-mg__num{flex:0 0 auto;font-size:30px;font-weight:800;line-height:1;color:var(--mg-green);
+  font-variant-numeric:tabular-nums;letter-spacing:-.04em;opacity:.9}
+.cp-mg__chead h3{margin:1px 0 3px;font-size:19px;font-weight:800;letter-spacing:-.01em;line-height:1.3}
+.cp-mg__chead em{font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.2em;color:var(--mg-mute);text-transform:uppercase}
+/* 图片通用 */
+.cp-mg__fig{margin:0;position:relative;overflow:hidden;border-radius:4px}
+.cp-mg__fig img{display:block;width:100%;height:100%;object-fit:cover;background:var(--mg-sand)}
+.cp-mg__fig figcaption{position:absolute;left:0;right:0;bottom:0;padding:16px 10px 8px;
+  background:linear-gradient(180deg,transparent,rgba(8,22,14,.66));color:#fff;font-size:10px;line-height:1.4;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+/* full：整版大图 */
+.cp-mg__full .cp-mg__fig{aspect-ratio:4/3}
+.cp-mg__full p{margin:14px 2px 0;font-size:14px;line-height:2;color:var(--mg-ink2)}
+.cp-mg__full .cp-mg__fig+.cp-mg__fig{margin-top:8px}
+/* split：左右交替（偶数章节图在左，奇数在右，形成呼吸节奏） */
+.cp-mg__split{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}
+.cp-mg__split .cp-mg__fig--lg{aspect-ratio:4/3}
+.cp-mg__splittext p{margin:0 0 12px;font-size:14px;line-height:2;color:var(--mg-ink2)}
+.cp-mg__split .cp-mg__fig--sm{aspect-ratio:16/10}
+.cp-mg__sec:nth-of-type(even) .cp-mg__split .cp-mg__fig--lg{order:2}
+@media(min-width:520px){
+  .cp-mg__split{grid-template-columns:1fr 1fr;gap:20px}
+  .cp-mg__split .cp-mg__fig--lg{aspect-ratio:3/4;max-height:460px}
+}
+/* grid：拼贴（首图占满一行，其后两列；单图时整版） */
+.cp-mg__grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.cp-mg__grid .cp-mg__fig{aspect-ratio:1/1}
+.cp-mg__grid .cp-mg__fig:first-child{grid-column:1/-1;aspect-ratio:16/10}
+.cp-mg__grid--one{grid-template-columns:1fr}
+.cp-mg__grid--one .cp-mg__fig{aspect-ratio:4/3}
+.cp-mg__gridnote{margin:12px 2px 0;font-size:14px;line-height:2;color:var(--mg-ink2)}
+/* text：规则/须知，浅底卡 */
+.cp-mg__text{padding:16px 16px 14px;background:var(--mg-sand);border-radius:6px}
+.cp-mg__text p{margin:0 0 10px;font-size:13.5px;line-height:1.95;color:var(--mg-ink2)}
+.cp-mg__text p:last-child{margin-bottom:0}
+.cp-mg__text .cp-mg__fig{margin-top:10px;aspect-ratio:16/10}
+/* 结尾品牌条 */
+.cp-mg__end{display:flex;align-items:center;gap:12px;margin-top:30px;padding-top:18px;border-top:1px solid var(--mg-line)}
+.cp-mg__end span{font-size:9px;font-weight:700;letter-spacing:.16em;color:var(--mg-mute);text-transform:uppercase;white-space:nowrap}
+.cp-mg__end i{flex:1;height:1px;background:var(--mg-line)}
+/* 参数优先模板：字号收紧 */
+.cp-mg--spec .cp-mg__lead h2{font-size:20px}
+.cp-mg--guide .cp-mg__hl span{background:var(--mg-green);color:#fff}
+/* 杂志版式占满介绍页宽度：去掉内层留白，让封面大图出血到屏幕两侧 */
+.cp-intro__body--mg{max-width:none;padding:0}
+.cp-dt__mgwrap{margin:0 -18px}

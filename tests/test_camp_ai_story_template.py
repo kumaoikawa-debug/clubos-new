@@ -15,7 +15,8 @@ class StoryTemplateTest(unittest.TestCase):
     def test_story_template_in_registry(self):
         ids = [t['id'] for t in kit.list_templates()]
         self.assertIn('story', ids)
-        self.assertEqual(set(ids), {'classic', 'magazine', 'spec', 'story'})
+        # 2026-12-10 新增「场地导览」模板（guide），参考营地图文长图排版
+        self.assertEqual(set(ids), {'classic', 'magazine', 'spec', 'story', 'guide'})
         t = kit.get_template('story')
         self.assertEqual(t['name'], '营地叙事长图')
         self.assertEqual(len(t['blueprint']), 7)

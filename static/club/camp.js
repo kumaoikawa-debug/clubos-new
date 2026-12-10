@@ -718,11 +718,13 @@ function _detailPayload(ov){
 let CAMP_MWB_QUEUE=[];                       // 新建态待上传：[{qid,file,url,params}]
 let CAMP_MWB_SEQ=1;
 let CAMP_MWB_DRAFT={detailHtml:'',dirty:false};  // 重绘时保留编辑框内容，保存成功后清空
+let CAMP_MWB_STRUCTURED=false;                // true=当前详情是 AI 结构化版式（用户一动编辑框就回落 manual）
 let CAMP_MWB_LAST_MEDIA=[];                   // 当前对象已上传照片，供编辑框插图
 let CAMP_MWB_AI_ACCESS=null;                  // dashboard.aiAccess 缓存，null=未取
 let CAMP_MWB_MODE='ai';                       // 图文详情模式：ai=上传资料自动排版 / manual=纯手动编辑框
 function _campMediaSectionHtml(kind,id){
   CAMP_MWB_DRAFT={detailHtml:'',dirty:false}; CAMP_MWB_QUEUE=[]; CAMP_MWB_LAST_MEDIA=[];
+  CAMP_MWB_STRUCTURED=false;
   return `<div class="ca-mwb" id="caMwb" data-kind="${kind}" data-id="${id}"></div>`;
 }
 function _caRtEsc(v){return String(v==null?'':v).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));}
@@ -876,7 +878,7 @@ async function _campRenderMwb(kind,id){
           <input type="file" id="caRtDocs" class="ca-rt__docs" multiple accept=".doc,.docx,.pdf,.txt,.md,.png,.jpg,.jpeg,.webp,.gif">
           <div class="ca-rt__air">
             <span class="ca-rt__airef">已上传照片 ${arr.length} 张将作为素材自动引用 · 版式
-              <select class="ca-rt__sel" id="caRtTpl"><option value="classic">经典图文</option><option value="story">营地叙事</option><option value="magazine">杂志大图</option><option value="spec">参数优先</option></select></span>
+              <select class="ca-rt__sel" id="caRtTpl"><option value="classic">经典图文</option><option value="story">营地叙事长图</option><option value="guide">场地导览长图</option><option value="magazine">杂志大图</option><option value="spec">参数优先</option></select></span>
             <button type="button" class="ca-rt__ai" id="caRtAiBtn" onclick="caRtAiGenerate()">✦ 一键 AI 排版</button>
           </div>
         </div>
@@ -915,7 +917,7 @@ async function _campRenderMwb(kind,id){
           <select class="ca-rt__sel" title="自定义标题" onchange="caRtBlock(this.value)"><option value="">自定义标题</option><option value="h2">正文主标题</option><option value="h3">重点提示</option><option value="blockquote">引用说明</option></select>
         </div>
       </div>
-      <div class="ca-rt__canvas" id="caRtCanvas" contenteditable="true" role="textbox" aria-multiline="true" oninput="caRtCount()"></div>
+      <div class="ca-rt__canvas" id="caRtCanvas" contenteditable="true" role="textbox" aria-multiline="true" oninput="caRtEdited()"></div>
       <div class="ca-rt__foot"><span id="caRtStatus">已输入 0 字 · 0 张图片 · 0 个视频</span><span>支持粘贴文字；图片可上传本地新图，或从已上传照片下拉选择，保存后顾客端可见</span></div>
     </div>`;
   _mwbRestoreDraft(savedHtml);
@@ -1077,6 +1079,8 @@ function caRtCount(){
   const imgs=c.querySelectorAll('img').length,vids=c.querySelectorAll('.ca-rt-video').length;
   s.textContent='已输入 '+text.length+' 字 · '+imgs+' 张图片 · '+vids+' 个视频';
 }
+/* 用户手动编辑编辑框 = 放弃 AI 结构化版式，回落 manual 富文本（改动原样保留、可保存）。 */
+window.caRtEdited=function(){caRtCount();CAMP_MWB_STRUCTURED=false;};
 function _caRtDetail(){
   const c=document.getElementById('caRtCanvas');if(!c)return null;
   const html=c.innerHTML.trim(),plain=(c.innerText||c.textContent||'').replace(/\s+/g,' ').trim();
@@ -1085,6 +1089,20 @@ function _caRtDetail(){
     sections:plain?[{headline:'',body:plain,layout:'text',mediaRefs:imgs.map((_,i)=>i)}]:[],
     media:imgs.map(u=>({url:u,caption:'图文详情配图'}))};
 }
+/* 2026-12-10：AI 结构化版式直投——保留 templateId / sections[].layout / mediaRefs / media，
+   让 C 端能按杂志版式渲染。区别于 _caRtDetail() 的 manual 富文本（会被拍平成单一 text 段）。 */
+window.caRtApplyStructured=async function(result,kind,id){
+  if(!result||!kind||!id)return false;
+  const detail=Object.assign({},result);
+  detail.manualDetail=false;
+  /* 后端非 manual 分支会写 subtitle/description/detail_text/specs/facilities/policies，
+     并把整个 detail（含 templateId / sections / media）存进 ai_detail_json。 */
+  try{
+    await api(`/api/club/${CLUB}/camp-ai/apply`,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({targetKind:kind,targetId:id,detail})});
+    return true;
+  }catch(e){return false;}
+};
 window.caRtSave=async function(silent){
   _mwbCaptureDraft();
   const box=document.getElementById('caMwb');if(!box)return false;
@@ -1133,10 +1151,17 @@ window.caRtAiGenerate=async function(){
       if(s.status==='done'||s.status==='failed'){st=s;break;}
     }
     if(!st||st.status!=='done'){toast('生成未完成，请稍后重试');return;}
-    if(c)c.innerHTML=_campSectionsToHtml(st.result||{});
-    caRtCount();_mwbCaptureDraft();
-    await window.caRtSave(true);
-    toast('AI 图文详情已回填，可继续修改');
+    /* 2026-12-10：AI 结果保留结构化版式（templateId / layout / mediaRefs），
+       不再经 _campSectionsToHtml 拍平成纯文字+图片——那正是 C 端「太丑」的根因。
+       编辑器只放可读的预览，正式提交走结构化 apply；用户手动改动编辑框才回落到 manual 富文本。 */
+    const result=st.result||{};
+    if(c)c.innerHTML=_campSectionsToHtml(result);
+    caRtCount();
+    const applied=await window.caRtApplyStructured(result,kind,id);
+    if(!applied){toast('版式回填失败，请重试');return;}
+    CAMP_MWB_STRUCTURED=true;  // 用户一旦编辑编辑框，caRtEdited() 会把它翻回 false
+    CAMP_MWB_DRAFT.dirty=false;CAMP_MWB_DRAFT.detailHtml=c?c.innerHTML:'';
+    toast('AI 图文详情已生成，杂志版式已应用（可继续手动修改）');
   }catch(e){toast('生成失败：'+(e.message||''));}
   finally{if(btn)btn.disabled=false;}
 };
@@ -1169,8 +1194,10 @@ async function _campSaveBasic({kind,idRef,ov,apiPath,build,after}){
       }
     }
     if(after) await after(idRef.v);
-    /* 富文本详情：新建态先写详情、点保存所有拿到 id 后自动落盘，无需二次打开弹窗。 */
-    if(CAMP_MWB_DRAFT.dirty||CAMP_MWB_DRAFT.detailHtml){
+    /* 富文本详情：新建态先写详情、点保存所有拿到 id 后自动落盘，无需二次打开弹窗。
+       2026-12-10：AI 结构化版式已由 caRtApplyStructured 单独落库，这里跳过，
+       避免把编辑器里的可读预览当成 manual 富文本回写、覆盖掉 templateId/layout/mediaRefs。 */
+    if(!CAMP_MWB_STRUCTURED&&(CAMP_MWB_DRAFT.dirty||CAMP_MWB_DRAFT.detailHtml)){
       await window.caRtSave(true);
     }
     /* #821：保存成功后自动关闭对话框并刷新列表。
