@@ -933,7 +933,7 @@ function _paintIntro(){
           :(hasRich?'<div class="cp-intro__block"><h3>图文详情</h3><div class="cp-intro__rich">'+richHtml+'</div></div>':_paintAiSections(c)))
         + (fac?'<div class="cp-intro__block"><h3>设施与服务</h3><div class="cp-dt__chips">'+fac+'</div></div>':'')
         + (rules?'<div class="cp-intro__block"><h3>营地须知</h3>'+rules+'</div>':'')
-        + (!hasAi?'<div class="cp-intro__block"><p class="cp-intro__empty">营地方还没有填写详细介绍。可在后台「图文详情」编辑框里手动排版，或升级到智能版后用 AI 一键生成。</p></div>':'')
+        + (!hasAi?'<div class="cp-intro__block"><p class="cp-intro__empty">营地方还没有填写详细介绍。可在后台「图文详情」编辑框里手动排版，或升级到智能版后用智能一键生成。</p></div>':'')
         + (c.address?'<div class="cp-intro__block"><h3>到店信息</h3><p class="cp-intro__addr">'+esc(c.address)+'</p></div>':'')
       + '</div>'
     + '</div>'

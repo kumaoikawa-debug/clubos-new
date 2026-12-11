@@ -20,7 +20,7 @@ AI_COST_KEYS = {
 def credit_cost(task_type: str) -> int:
     key = AI_COST_KEYS.get(task_type)
     if not key:
-        raise HTTPException(400, f'未知 AI 任务类型: {task_type}')
+        raise HTTPException(400, f'未知智能任务类型: {task_type}')
     return int(setting(key, 10))
 
 
@@ -31,7 +31,7 @@ def _active_account(club_id: int):
     if not club:
         raise HTTPException(404, '俱乐部不存在')
     if club.get('status') != 'active':
-        raise HTTPException(403, '俱乐部当前未启用，AI 调用已暂停')
+        raise HTTPException(403, '俱乐部当前未启用，智能调用已暂停')
     return acc
 
 
@@ -40,7 +40,7 @@ def ensure_credits(club_id: int, task_type: str) -> int:
     cost = credit_cost(task_type)
     acc = _active_account(club_id)
     if not acc or int(acc['balance']) < cost:
-        raise HTTPException(402, 'AI Credits不足')
+        raise HTTPException(402, '智能 Credits 不足')
     return cost
 
 
@@ -55,11 +55,11 @@ def charge_credits(club_id: int, task_type: str, usage_id: int | None = None) ->
             (cost, club_id, cost),
         )
         if cur.rowcount != 1:
-            raise HTTPException(402, 'AI Credits不足')
+            raise HTTPException(402, '智能 Credits 不足')
         c.execute(
             '''INSERT INTO ai_credit_ledger(club_id,type,amount,source_type,source_id,note)
                VALUES(?,?,?,?,?,?)''',
-            (club_id, 'consume', -cost, 'ai_usage', str(usage_id or ''), f'{task_type} AI生成'),
+            (club_id, 'consume', -cost, 'ai_usage', str(usage_id or ''), f'{task_type} 智能生成'),
         )
         if usage_id:
             c.execute('UPDATE ai_usage_records SET credits_charged=? WHERE id=?', (cost, usage_id))

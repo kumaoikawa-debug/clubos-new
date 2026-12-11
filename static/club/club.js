@@ -1127,7 +1127,7 @@ async function editGearList(id){
       <div class="gear-ed__add"><input type="text" placeholder="输入装备名称，回车添加"><button type="button" class="btn ghost sm">＋ 添加</button></div>
     </div>`).join('');
   const ov=uxDialog({title:'编辑装备清单',wide:true,
-    desc:'AI 抓取的条目可以删除，也可以手动补充。保存后 C 端出行装备与商城匹配同步更新。',
+    desc:'智能抓取的条目可以删除，也可以手动补充。保存后 C 端出行装备与商城匹配同步更新。',
     body:`<div class="gear-ed">${grpHtml()}</div>`,
     foot:'<button class="btn ghost" type="button" data-cancel>取消</button><button class="btn" type="button" data-save>保存装备清单</button>'});
   const redraw=()=>{const wrap=ov.querySelector('.gear-ed');if(wrap)wrap.innerHTML=grpHtml()};
@@ -1473,7 +1473,7 @@ window.genMiniCode=genMiniCode;window.showMiniCode=showMiniCode;
    详情页封面大图 / 长图 / promoHtml 都直接采用。 */
 async function aiGenerateHero(id){
   if(window.uxConfirm&&!await uxConfirm({title:'智能生成主视觉海报',confirmText:'开始生成',
-    message:'使用此功能会扣减 AI Credits。生成约需 10-30 秒，完成后自动设为活动封面。'}))return;
+    message:'使用此功能会扣减智能 Credits。生成约需 10-30 秒，完成后自动设为活动封面。'}))return;
   try{
     await api(`/api/club/${CLUB}/activities/${id}/generate-hero`,{method:'POST'});
     toast('主视觉生成中，约 10-30 秒');
@@ -3829,9 +3829,20 @@ const LED_PAGE=20;
 const LED_QUICK=[{k:'today',label:'今天'},{k:'7d',label:'近 7 天'},{k:'30d',label:'近 30 天'},{k:'month',label:'本月'},{k:'all',label:'全部'}];
 /* 任务名与 channel-render.js 的 LABEL 对齐：渠道生成时 task_type 直接就是渠道 id
    （wechat/xhs/poster/recap），只认 detail 会把英文 id 直接甩给用户。 */
-const LED_TASK={detail:'活动详情生成',wechat:'公众号长图',xhs:'小红书图文',poster:'活动招募海报',recap:'活动回顾'};
+const LED_TASK={detail:'活动详情生成',wechat:'公众号长图',xhs:'小红书图文',poster:'活动招募海报',recap:'活动回顾',
+  longpic:'智能宣传长图',hero:'主视觉海报',camp_detail:'营地详情生成',digest:'内容摘要'};
 const LED_TYPE={subscription:'套餐额度',topup:'充值',consume:'智能消耗',mall_reward:'商城奖励',
   mall_reward_reverse:'奖励冲回',debt_recovery:'欠账抵扣',adjustment:'平台调整',refund:'退款'};
+/* 2026-12-11：库存数据里 note/source_type 存的是英文原值（ai_usage / "wechat AI生成"），
+   直接 esc() 会把「AI / ai」原样漏到界面上。展示前统一中文化，只作用于这两列文本，
+   不改库里的枚举值，避免破坏账本写入与接口契约。 */
+const LED_SOURCE={ai_usage:'智能用量',ai_credit_order:'智能 Credits 订单',recharge:'充值',recharge_bonus:'充值赠送',
+  manual_adjust:'平台调整',adjustment:'平台调整',CAMPAIGN_GIFT:'活动赠礼',CHECKOUT:'订单支付',order:'订单'};
+function ledCnText(v){let s=String(v==null?'':v);
+  s=s.replace(/ai_credit_order/g,'智能 Credits 订单').replace(/ai_usage/g,'智能用量')
+     .replace(/AI\s*生成/g,'智能生成').replace(/AI\s*Credits/g,'智能 Credits')
+     .replace(/(^|[^A-Za-z])AI(?![A-Za-z])/g,'$1智能').replace(/(^|[^A-Za-z])ai(?![A-Za-z])/g,'$1智能');
+  return s;}
 const LED_WD=['周日','周一','周二','周三','周四','周五','周六'];
 const LED_STATE={ledger:{key:'ledger',quick:'7d',from:'',to:'',offset:0,items:[],total:0,sum:null,ready:false},
                  usage:{key:'usage',quick:'7d',from:'',to:'',offset:0,items:[],total:0,sum:null,ready:false}};
@@ -3895,7 +3906,7 @@ function ledgerSumHtml(st){
 function usageSumHtml(st){
   const s=st.sum||{calls:0,success:0,failed:0,inputTokens:0,outputTokens:0,credits:0,byTask:[]};
   const rate=s.calls?Math.round(s.success/s.calls*100):0;
-  const top=(s.byTask||[]).slice(0,3).map(b=>`<span class="led-pill">${esc(LED_TASK[b.task]||b.task)} <b>×${b.calls}</b>${b.credits?'<i>−'+b.credits+'</i>':''}</span>`).join('');
+  const top=(s.byTask||[]).slice(0,3).map(b=>`<span class="led-pill">${esc(LED_TASK[b.task]||ledCnText(b.task))} <b>×${b.calls}</b>${b.credits?'<i>−'+b.credits+'</i>':''}</span>`).join('');
   return `<span>${ledRangeText(st)}</span>`
     +`<span>调用 <b>${s.calls}</b> 次 · 成功 <b>${s.success}</b>${s.failed?' / 失败 <b class="bad">'+s.failed+'</b>':''} · 成功率 ${rate}%</span>`
     +`<span>tokens ${Number(s.inputTokens+s.outputTokens).toLocaleString('zh-CN')}</span>`
@@ -3905,19 +3916,20 @@ function usageSumHtml(st){
 function ledRowLedger(x,s){
   const amt=Number(x.amount||0),pos=amt>0;
   const typeCn=LED_TYPE[x.type]||x.type||'账务';
-  const note=(x.note&&String(x.note)!==typeCn)?String(x.note):'';
+  const note=(x.note&&String(x.note)!==typeCn)?ledCnText(x.note):'';
+  const src=x.source_type?ledCnText(LED_SOURCE[x.source_type]||x.source_type):'';
   return `<div class="led-row"><span class="led-dot ${pos?'in':'out'}" aria-hidden="true"></span>`
     +`<div class="led-row__main"><div class="led-row__title">${esc(typeCn)}${note?`<span class="led-row__note">${esc(note)}</span>`:''}</div>`
-    +`<div class="led-row__sub"><span class="led-row__time">${s.time}</span>${x.source_type?' · '+esc(x.source_type):''}</div></div>`
+    +`<div class="led-row__sub"><span class="led-row__time">${s.time}</span>${src?' · '+esc(src):''}</div></div>`
     +`<div class="led-row__amt ${pos?'in':'out'}">${pos?'+':'−'}${Math.abs(amt).toLocaleString('zh-CN')}</div></div>`;
 }
 function ledRowUsage(x,s){
+  /* 2026-12-11 用户反馈：用量明细不用暴露具体模型/供应商/token，呈现使用时间即可。 */
   const ok=String(x.status||'')==='success',cred=Number(x.credits_charged||0);
-  const tok=Number(x.input_tokens||0).toLocaleString('zh-CN')+' in / '+Number(x.output_tokens||0).toLocaleString('zh-CN')+' out';
   return `<div class="led-row"><span class="led-dot ${ok?'in':'out'}" aria-hidden="true"></span>`
-    +`<div class="led-row__main"><div class="led-row__title">${esc(LED_TASK[x.task_type]||x.task_type||'智能调用')}`
+    +`<div class="led-row__main"><div class="led-row__title">${esc(LED_TASK[x.task_type]||ledCnText(x.task_type)||'智能调用')}`
     +`<span class="led-badge ${ok?'ok':'bad'}">${ok?'成功':(cred===0?'未计费失败':esc(x.status||'—'))}</span></div>`
-    +`<div class="led-row__sub"><span class="led-mono">${esc(x.model||'—')}</span>${x.provider?' · '+esc(x.provider):''} · <span class="led-mono">${tok}</span> · <span class="led-row__time">${s.time}</span></div></div>`
+    +`<div class="led-row__sub"><span class="led-row__time">${s.time}</span></div></div>`
     +`<div class="led-row__amt ${cred>0?'out':'flat'}">${cred>0?'−'+cred:'0'}<i>Credits</i></div></div>`;
 }
 function ledListHtml(key,st,rowFn,amtOf,emptyText,spent){

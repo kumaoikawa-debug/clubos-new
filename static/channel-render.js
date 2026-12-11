@@ -12,7 +12,7 @@
 (function () {
   'use strict';
 
-  var LABEL = { wechat: '公众号长图', longpic: 'AI 宣传长图', xhs: '小红书图文', poster: '活动招募海报', recap: '活动回顾' };
+  var LABEL = { wechat: '公众号长图', longpic: '智能宣传长图', xhs: '小红书图文', poster: '活动招募海报', recap: '活动回顾' };
   var ICON = { wechat: '📰', longpic: '🖼', xhs: '📕', poster: '🎽', recap: '📷' };
   var _chSeq = 0;   /* 成品预览层标题 id 计数：叠开两层时 aria-labelledby 不能撞名 */
   var _posterCycle = 0;  /* 海报版式确定性循环计数：避免随机抽到最素版式 */
@@ -2157,13 +2157,13 @@
     var chTitleId = 'ch-title-' + (++_chSeq);
     ov.innerHTML =
       '<div class="ch-panel" role="dialog" aria-modal="true" aria-labelledby="' + chTitleId + '" tabindex="-1">' +
-      '<div class="ch-head"><div><div class="eyebrow">AI CHANNEL OUTPUT · 成品预览</div>' +
+      '<div class="ch-head"><div><div class="eyebrow">智能内容输出 · 成品预览</div>' +
       '<h2 id="' + chTitleId + '">' + ICON[channel] + ' ' + esc(LABEL[channel] || channel) + '</h2>' +
       '<div class="sub">' + esc(headTitle) + (ctx && ctx.activityId ? ' · 活动：' + esc(ctx.title) : ' · 独立回顾') + '</div></div>' +
       '<button class="ch-x" type="button" aria-label="关闭">×</button></div>' +
       '<div class="ch-tools" id="chTools"></div>' +
       '<div class="ch-stage" id="chStage"></div>' +
-      '<details class="ch-raw"><summary>查看 AI 返回的原始结构化数据（不是成品，仅供排查）</summary>' +
+      '<details class="ch-raw"><summary>查看智能返回的原始结构化数据（不是成品，仅供排查）</summary>' +
       '<pre>' + esc(JSON.stringify(data, null, 2)) + '</pre></details>' +
       '</div>';
     document.body.appendChild(ov);
@@ -2281,7 +2281,7 @@
       if (!data.html) {
         stage.innerHTML = '<div class="ch-missing"><div class="ch-missing-mark">🖼</div>' +
           '<h3>这次没有拿到可用的排版内容</h3>' +
-          '<p>模型没有返回长图 HTML，通常是模型服务临时异常。请再点一次「AI 生成」。</p></div>';
+          '<p>模型没有返回长图 HTML，通常是模型服务临时异常。请再点一次「智能生成」。</p></div>';
         note.textContent = '没有生成成功的内容不会计费以外的动作，也不会覆盖你已有的版本。';
         return;
       }

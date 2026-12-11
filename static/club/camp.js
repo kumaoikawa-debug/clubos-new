@@ -841,7 +841,7 @@ async function _campRenderMwb(kind,id){
      比例与版式模板改直接点选（#830），不再用原生下拉。 */
   const ratioChips=uxChoiceHtml({id:'caMwbRatio',name:'caMwbRatio',value:'4:3',
     options:[{value:'4:3',label:'4:3'},{value:'1:1',label:'1:1'},{value:'16:9',label:'16:9'}],row:true});
-  box.innerHTML=`${pending?`<div class="ca-mwb__pending">新建对象也能直接选照片、手动裁剪并填写详情说明：点底部「保存所有」后，照片会自动上传、可用 AI 一键生成图文详情，无需二次打开。</div>`:''}
+  box.innerHTML=`${pending?`<div class="ca-mwb__pending">新建对象也能直接选照片、手动裁剪并填写详情说明：点底部「保存所有」后，照片会自动上传、可用智能一键生成图文详情，无需二次打开。</div>`:''}
     <div class="ca-mwb__bar">
       <label class="ca-mwb__drop${full?' is-full':''}" title="点击选择本地图片，可一次多选">
         ${full?'<span class="ca-mwb__dropplus" aria-hidden="true">✓</span><span class="ca-mwb__droptitle">已达上限</span>'
@@ -864,13 +864,13 @@ async function _campRenderMwb(kind,id){
     <div class="ca-rt">
       <div class="ca-rt__head"><div>
         <div class="ca-rt__title">图文详情</div>
-        <div class="ca-rt__sub">${CAMP_MWB_AI_ACCESS?'AI 订阅：上传资料自动排版，也可手动编辑':''} · 编辑内容随底部「保存所有」一起提交，无需单独保存</div></div></div>
+        <div class="ca-rt__sub">${CAMP_MWB_AI_ACCESS?'智能订阅：上传资料自动排版，也可手动编辑':''} · 编辑内容随底部「保存所有」一起提交，无需单独保存</div></div></div>
       ${CAMP_MWB_AI_ACCESS?`<div class="ca-rt__tabs">
-        <button type="button" class="ca-rt__tab ${CAMP_MWB_MODE==='ai'?'on':''}" onclick="caRtMode('ai')">✦ AI 智能排版</button>
+        <button type="button" class="ca-rt__tab ${CAMP_MWB_MODE==='ai'?'on':''}" onclick="caRtMode('ai')">✦ 智能排版</button>
         <button type="button" class="ca-rt__tab ${CAMP_MWB_MODE==='manual'?'on':''}" onclick="caRtMode('manual')">✎ 手动编辑</button>
       </div>
       <div class="ca-rt__aimode" id="caRtAiMode" style="display:${CAMP_MWB_MODE==='ai'?'block':'none'}">
-        <div class="ca-rt__aihint">上传资料后点「一键 AI 排版」——照片用上方「营地照片」区已上传的（被引用的会自动作为素材），再补充文字要点或 Word/PDF 资料文件，AI 自动排版成图文介绍。生成结果写入下方编辑框，可继续修改。</div>
+        <div class="ca-rt__aihint">上传资料后点「一键智能排版」——照片用上方「营地照片」区已上传的（被引用的会自动作为素材），再补充文字要点或 Word/PDF 资料文件，智能自动排版成图文介绍。生成结果写入下方编辑框，可继续修改。</div>
         <div class="ca-rt__aiform">
           <label class="ca-rt__ailbl">文字要点 / 介绍素材</label>
           <textarea id="caRtBrief" class="ca-rt__brief" rows="4" placeholder="例：湖畔营地，可划皮划艇、漫步芦苇花谷；含床型、可住人数、配套设施、到达方式与退改规则…"></textarea>
@@ -879,13 +879,13 @@ async function _campRenderMwb(kind,id){
           <div class="ca-rt__air">
             <span class="ca-rt__airef">已上传照片 ${arr.length} 张将作为素材自动引用 · 版式
               <select class="ca-rt__sel" id="caRtTpl"><option value="classic">经典图文</option><option value="story">营地叙事长图</option><option value="guide">场地导览长图</option><option value="magazine">杂志大图</option><option value="spec">参数优先</option></select></span>
-            <button type="button" class="ca-rt__ai" id="caRtAiBtn" onclick="caRtAiGenerate()">✦ 一键 AI 排版</button>
+            <button type="button" class="ca-rt__ai" id="caRtAiBtn" onclick="caRtAiGenerate()">✦ 一键智能排版</button>
           </div>
           <div class="ca-rt__aiprogress" id="caRtAiProgress" style="display:none" role="status" aria-live="polite"></div>
         </div>
       </div>`:''}
       <div class="ca-rt__notice${CAMP_MWB_AI_ACCESS?' is-ai':''}">${CAMP_MWB_AI_ACCESS
-        ? '两种方式共用同一个图文详情编辑框：AI 排版生成后仍可手动修改；切换模式不会丢失已编辑内容。'
+        ? '两种方式共用同一个图文详情编辑框：智能排版生成后仍可手动修改；切换模式不会丢失已编辑内容。'
         : '当前是普通订阅：只有一个图文编辑框——直接上传一张长图，或在框内自行排版文字与图片，不消耗 Credits。'}</div>
       <div class="ca-rt__toolbar">
         <div class="ca-rt__row">
@@ -1134,10 +1134,10 @@ function _caRtAiProgress(msg,tone){
   el.className='ca-rt__aiprogress'+(tone?' is-'+tone:'');
 }
 window.caRtAiGenerate=async function(){
-  if(!CAMP_MWB_AI_ACCESS){showAlert({title:'暂不可用',message:'当前是普通订阅，升级到带 AI 的套餐后可使用 AI 智能排版。'});return;}
+  if(!CAMP_MWB_AI_ACCESS){showAlert({title:'暂不可用',message:'当前是普通订阅，升级到带智能的套餐后可使用智能排版。'});return;}
   const box=document.getElementById('caMwb');if(!box)return;
   const kind=box.getAttribute('data-kind'),id=Number(box.getAttribute('data-id'));
-  if(!id){showAlert({title:'请先保存所有',message:'新对象要先点底部「保存所有」，拿到编号后才能上传资料并生成 AI 图文详情。'});return;}
+  if(!id){showAlert({title:'请先保存所有',message:'新对象要先点底部「保存所有」，拿到编号后才能上传资料并生成智能图文详情。'});return;}
   const c=document.getElementById('caRtCanvas');
   /* 素材来源：AI 模式专属「文字要点」框优先；没填则回落编辑框现有文字（兼容旧习惯）。 */
   const brief=document.getElementById('caRtBrief');
@@ -1151,7 +1151,7 @@ window.caRtAiGenerate=async function(){
   const started=Date.now();
   const tick=setInterval(()=>{
     const sec=Math.floor((Date.now()-started)/1000);
-    _caRtAiProgress('正在解析资料并交给 AI 排版，已用时 '+sec+' 秒；带照片或 Word/PDF 时通常需要 10~40 秒，请勿关闭弹窗。','run');
+    _caRtAiProgress('正在解析资料并交给智能排版，已用时 '+sec+' 秒；带照片或 Word/PDF 时通常需要 10~40 秒，请勿关闭弹窗。','run');
   },1000);
   _caRtAiProgress('已提交：'+(docCount?`${docCount} 个资料文件 + `: '')+'相册照片，正在读取资料…','run');
   try{
@@ -1159,13 +1159,13 @@ window.caRtAiGenerate=async function(){
     fd.append('prompt',prompt);fd.append('template',template);
     /* 资料文件（Word/PDF/图片等）一并提交给后端解析；照片仍走已上传相册（后端按 target 自动取）。 */
     if(docs&&docs.files&&docs.files.length){for(const f of docs.files)fd.append('files',f);}
-    _caRtAiProgress('资料已上传，AI 正在排版（这一步最耗时，请稍候）…','run');
+    _caRtAiProgress('资料已上传，智能正在排版（这一步最耗时，请稍候）…','run');
     const r=await fetch(`/api/club/${CLUB}/camp-ai/generate`,{method:'POST',body:fd});
     const j=await r.json().catch(()=>({}));
     if(!r.ok){
       const msg=j.detail||'生成失败';
       _caRtAiProgress('生成失败：'+msg,'err');
-      showAlert({title:'AI 排版失败',message:msg});
+      showAlert({title:'智能排版失败',message:msg});
       return;
     }
     const job=j.jobId;let st=null;
@@ -1175,9 +1175,9 @@ window.caRtAiGenerate=async function(){
       if(s.status==='done'||s.status==='failed'){st=s;break;}
     }
     if(!st||st.status!=='done'){
-      const msg=(st&&st.error)?('生成失败：'+st.error):'AI 还在排版，本次等待已超时；可点「一键 AI 排版」重试。';
+      const msg=(st&&st.error)?('生成失败：'+st.error):'智能还在排版，本次等待已超时；可点「一键智能排版」重试。';
       _caRtAiProgress(msg,'err');
-      showAlert({title:'AI 排版未完成',message:msg});
+      showAlert({title:'智能排版未完成',message:msg});
       return;
     }
     /* 2026-12-10：AI 结果保留结构化版式（templateId / layout / mediaRefs），
@@ -1191,15 +1191,15 @@ window.caRtAiGenerate=async function(){
     CAMP_MWB_STRUCTURED=true;  // 用户一旦编辑编辑框，caRtEdited() 会把它翻回 false
     CAMP_MWB_DRAFT.dirty=false;CAMP_MWB_DRAFT.detailHtml=c?c.innerHTML:'';
     _caRtAiProgress(`✓ 排版完成（用时 ${Math.floor((Date.now()-started)/1000)} 秒）：${(result.sections||[]).length} 个章节、${(result.media||[]).length} 张图片。下方编辑框可直接修改，改完点底部「保存所有」。`,'ok');
-    toast('AI 图文详情已生成，杂志版式已应用（可继续手动修改）');
+    toast('智能图文详情已生成，杂志版式已应用（可继续手动修改）');
     setTimeout(()=>_caRtAiProgress(''),8000);
   }catch(e){
     const msg=e&&e.message||'';
     _caRtAiProgress('生成失败：'+msg,'err');
-    showAlert({title:'AI 排版失败',message:msg||'请重试，或检查网络与资料文件格式。'});
+    showAlert({title:'智能排版失败',message:msg||'请重试，或检查网络与资料文件格式。'});
   }
   finally{
-    if(btn){btn.disabled=false;btn.textContent=btn.dataset.origLabel||'✦ 一键 AI 排版';}
+    if(btn){btn.disabled=false;btn.textContent=btn.dataset.origLabel||'✦ 一键智能排版';}
     clearInterval(tick);
   }
 };
@@ -1536,7 +1536,7 @@ window.editPitch=function(id){
     +'<div class="ca-unitctl__hint" id="caUnitHint"></div>'
     +'<textarea id="caUnitCodes" rows="2" placeholder="每行一个编号（留空自动生成 code-01..NN），如：A001 / A002 / …">'+esc((p.unit_codes||[]).join('\n'))+'</textarea>'
     +'</div></div>';
-  _openForm(id?'编辑营位':'新增营位','照片支持手动裁剪与自动适配最佳显示范围（最多 5 张）；下方一个图文编辑框直接排版文字与图片，AI 订阅可一键生成后继续改。',[
+  _openForm(id?'编辑营位':'新增营位','照片支持手动裁剪与自动适配最佳显示范围（最多 5 张）；下方一个图文编辑框直接排版文字与图片，智能订阅可一键生成后继续改。',[
     _campField(),{name:'code',label:'营位编码',value:p.code,placeholder:'如 A01'},
     {name:'name',label:'营位名称 *',value:p.name,placeholder:'如 湖景帐篷位 A01'},
     {name:'pitchType',label:'营位类型',type:'select',value:p.pitch_type||'tent',onchange:"pfTypeChange(this.value)",
@@ -1779,7 +1779,7 @@ async function loadCampStore(){
 window.editStore=function(id){
   const s=(id&&CAMP_STORE.find(x=>x.id===id))||{camp_id:CA_CAMP_ID,name:'',price:0,stock:0,category:'',status:'active'};
   const idRef={v:id||0};
-  _openForm(id?'编辑小站商品':'新增小站商品','小站商品按件售卖，不计入房态；照片支持手动裁剪与自动适配（最多 5 张），下方一个文本框 + AI 即可生成完整图文详情，与营位产品一致。',[
+  _openForm(id?'编辑小站商品':'新增小站商品','小站商品按件售卖，不计入房态；照片支持手动裁剪与自动适配（最多 5 张），下方一个文本框 + 智能即可生成完整图文详情，与营位产品一致。',[
     _campField(),{name:'name',label:'商品名称 *',value:s.name},
     {name:'price',label:'售价（元）',type:'number',min:0,step:0.01,value:s.price||0},
     {name:'stock',label:'库存（件）',type:'number',min:0,value:s.stock||0},

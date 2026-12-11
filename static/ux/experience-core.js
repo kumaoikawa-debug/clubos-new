@@ -89,7 +89,7 @@
   const field=form.elements.namedItem('files'),textarea=form.elements.namedItem('prompt');
   if(!field||!textarea)return;
   const drop=field.closest('.drop');drop.classList.add('ux-file-drop');drop.setAttribute('role','group');drop.setAttribute('aria-label','活动素材');
-  const help=document.createElement('div');help.className='ux-upload-help';help.innerHTML='<strong>支持的资料</strong><p>PPT / Word / PDF / 图片（含 iPhone HEIC 照片），也可以直接贴一条链接（公众号推文、自家或别家的活动页）；还可以只在这里输入文案、再添加照片，一样能生成活动详情。可以上传多份资料，AI 会结合原始事实与图片组织动态内容。手机拍摄的大图会自动压缩后再上传，不必手动缩小。</p><div class="ux-upload-list" aria-live="polite">尚未选择文件</div>';
+  const help=document.createElement('div');help.className='ux-upload-help';help.innerHTML='<strong>支持的资料</strong><p>PPT / Word / PDF / 图片（含 iPhone HEIC 照片），也可以直接贴一条链接（公众号推文、自家或别家的活动页）；还可以只在这里输入文案、再添加照片，一样能生成活动详情。可以上传多份资料，智能会结合原始事实与图片组织动态内容。手机拍摄的大图会自动压缩后再上传，不必手动缩小。</p><div class="ux-upload-list" aria-live="polite">尚未选择文件</div>';
   drop.appendChild(help);
   /* ★ 累加，不替换。<input type=file> 的原生行为是「每次选择整体顶掉上一次」，
      拖放旧代码也是 field.files=e.dataTransfer.files 直接整体覆盖 —— 用户先选几张现场照片、
@@ -151,7 +151,7 @@
      功能做了却点不动。三条入口任选其一即就绪，文案里也要能看出是哪一条。 */
   const linkField=form.elements.namedItem('link');
   const submit=document.getElementById('genBtn');const refresh=()=>{const files=[...field.files];const hasText=!!textarea.value.trim();const hasLink=!!(linkField&&linkField.value.trim());const ready=hasText||files.length>0||hasLink;const total=files.reduce((s,f)=>s+f.size,0);
-    notice.textContent=ready?(hasLink&&!files.length&&!hasText?'链接已就绪：AI 会打开这条链接读正文和配图。生成后可检查事实、编辑团期及发布。':`资料已就绪：${hasText?'':'仅上传资料'}${hasLink?'（含链接）':''}${files.length?`${files.length} 份文件 · 共 ${mb(total)} MB`:''}。生成后可检查事实、编辑团期及发布。`):'填写一句目标、贴一条活动链接或上传一份资料，即可开始。';
+    notice.textContent=ready?(hasLink&&!files.length&&!hasText?'链接已就绪：智能会打开这条链接读正文和配图。生成后可检查事实、编辑团期及发布。':`资料已就绪：${hasText?'':'仅上传资料'}${hasLink?'（含链接）':''}${files.length?`${files.length} 份文件 · 共 ${mb(total)} MB`:''}。生成后可检查事实、编辑团期及发布。`):'填写一句目标、贴一条活动链接或上传一份资料，即可开始。';
     if(submit.disabled===ready)submit.disabled=!ready};
   textarea.addEventListener('input',refresh);if(linkField)linkField.addEventListener('input',refresh);field.addEventListener('change',refresh);refresh();
   form.addEventListener('submit',()=>{const files=[...field.files];const total=files.reduce((s,f)=>s+f.size,0);const _lk=linkField&&linkField.value.trim();
@@ -160,7 +160,7 @@
       : `<span class="ux-spinner" aria-hidden="true"></span>正在上传 ${files.length} 份资料（共 ${mb(total)} MB）并生成活动内容，${total>4*1048576?'资料较大，可能需要一两分钟，':'请稍候，'}完成前请勿重复提交。`;
     submit.disabled=true}, {capture:true});
   const obs=new MutationObserver(()=>{if(!submit.disabled)refresh()});obs.observe(submit,{attributes:true,attributeFilter:['disabled']});
-  modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-label','AI 创建活动');
+  modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-label','智能创建活动');
  }
  document.addEventListener('DOMContentLoaded',()=>{initViewFeedback();enrichTables();initWeb();initCreate();if(isAdmin){const watcher=new MutationObserver(scheduleTables);document.querySelectorAll('.view').forEach(v=>watcher.observe(v,{childList:true,subtree:true}))}});
 })();

@@ -844,7 +844,7 @@ async def _run_generate_job(club_id:int,job_id:int,source:dict,refresh_facts:boo
         with conn() as c:
             c.execute('UPDATE ai_generate_jobs SET stage="saving" WHERE id=?',(job_id,))
         charge_credits(club_id,'detail',usage.usage_id)
-        title=master.get('title') or 'AI生成活动'
+        title=master.get('title') or '智能生成活动'
         with conn() as c:
             _pd=_club_points_defaults(c,club_id)
             c.execute('INSERT INTO activities(club_id,title,status,event_date,location,city,price,capacity,activity_master_json,detail_json,source_json,points_enabled,earn_club_points,accept_club_points,club_points_max_discount_percent,member_discount_enabled) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(
@@ -888,7 +888,7 @@ async def ai_generate(club_id:int,background_tasks:BackgroundTasks,prompt:str=Fo
     if live_mode:
         with conn() as c:
             pending=c.execute('SELECT COUNT(*) FROM ai_generate_jobs WHERE club_id=? AND status IN ("queued","running")',(club_id,)).fetchone()[0]
-        if pending: raise HTTPException(409,'已有一次 AI 生成正在进行中，请等它完成（或刷新页面查看结果）再提交新的。')
+        if pending: raise HTTPException(409,'已有一次智能生成正在进行中，请等它完成（或刷新页面查看结果）再提交新的。')
     batch=UPLOAD/str(club_id)/uuid.uuid4().hex
     try:
         # 不支持的格式过去被静默丢掉：老板传了几张 HEIC 手机照，系统只字不提，
@@ -941,10 +941,10 @@ async def ai_generate(club_id:int,background_tasks:BackgroundTasks,prompt:str=Fo
             _en='、'.join(str(e.get('name') or '文件') for e in _errors[:3])
             raise HTTPException(422,f'《{_en}》没能打开（文件可能已损坏或被加密）。'
                                     '请用 Office 另存一份后重新上传，或直接补一句活动说明'
-                                    '（名称/日期/地点/人数）让 AI 先生成初稿。')
+                                    '（名称/日期/地点/人数）让智能先生成初稿。')
         _names='、'.join(str(f.get('name') or '方案') for f in _doc_files[:3])
         raise HTTPException(422,f'《{_names}》里没有可读取的文字内容：这份方案的文字可能全部做成了图片。'
-                                'AI 无法按方案生成，请补一句活动说明（名称/日期/地点/人数），'
+                                '智能无法按方案生成，请补一句活动说明（名称/日期/地点/人数），'
                                 '或换一份带文字的方案再试。')
     _text_len=len((source.get('text') or '').strip())
     _doc_exts={'.pptx','.docx','.pdf','.txt','.md'}
@@ -963,7 +963,7 @@ async def ai_generate(club_id:int,background_tasks:BackgroundTasks,prompt:str=Fo
         master=result['activity_master']; detail=result['detail']
         if city_val: master['city']=city_val
         charge_credits(club_id,'detail',usage.usage_id)
-        title=master.get('title') or 'AI生成活动'
+        title=master.get('title') or '智能生成活动'
         with conn() as c:
             _pd=_club_points_defaults(c,club_id)
             c.execute('INSERT INTO activities(club_id,title,status,event_date,location,city,price,capacity,activity_master_json,detail_json,source_json,points_enabled,earn_club_points,accept_club_points,club_points_max_discount_percent,member_discount_enabled) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(
@@ -1156,7 +1156,7 @@ def _persist_regen_detail(*,club_id:int,activity_id:int,version_id:int,source:di
     if not blocks:
         with conn() as c: _release_detail_version(c,version_id)
         # 没扣费、没落库：宁可保留上一版，也不要让 C 端详情页变空。
-        raise RuntimeError('AI 这一版没有返回可用的内容结构，已保留上一版；换个方向再试一次。')
+        raise RuntimeError('智能这一版没有返回可用的内容结构，已保留上一版；换个方向再试一次。')
     detail['blocks']=blocks
     new_master=result.get('activity_master') if refresh else old_master
     new_master=new_master if isinstance(new_master,dict) and new_master else old_master
@@ -1236,7 +1236,7 @@ async def activity_detail_regenerate(club_id:int,activity_id:int,background_task
         if not a: raise HTTPException(404,'活动不存在')
         source,origin=_activity_source(a)
         if not source:
-            raise HTTPException(409,'这场活动没有留下可复用的原始资料，无法重新生成；请用「AI 发活动」重新上传资料。')
+            raise HTTPException(409,'这场活动没有留下可复用的原始资料，无法重新生成；请用「智能发活动」重新上传资料。')
         master=_repair_master_media(jload(a['activity_master_json'],{}) or {},source)
         previous=jload(a['detail_json'],{}) or {}
         # 先占位：并发的第二条请求会在这里被挡下，而不是各调一次 AI、各扣一次 Credits。
@@ -2189,7 +2189,7 @@ def render_longpic_image(club_id: int, activity_id: int):
             "SELECT * FROM content_assets WHERE club_id=? AND activity_id=? AND channel='longpic' "
             "ORDER BY id DESC LIMIT 1", (club_id, activity_id)))
         if not asset:
-            raise HTTPException(400, '该活动还没有生成宣传长图，请先点「AI 生成」。')
+            raise HTTPException(400, '该活动还没有生成宣传长图，请先点「智能生成」。')
         body = jload(asset['body_json'], {}) if asset['body_json'] else {}
         html = body.get('html') or ''
         if not html:
@@ -18605,7 +18605,7 @@ async def camp_ai_generate(club_id: int, background_tasks: BackgroundTasks,
         running = c.execute("""SELECT COUNT(*) FROM camp_detail_jobs
                                WHERE club_id=? AND status IN ("queued","running")""", (club_id,)).fetchone()[0]
         if running:
-            raise HTTPException(409, '已有一次 AI 生成正在进行中，请等它完成再提交新的')
+            raise HTTPException(409, '已有一次智能生成正在进行中，请等它完成再提交新的')
         assets = rows(c.execute("""SELECT * FROM camp_media_assets
                                    WHERE club_id=? AND target_kind=? AND target_id=? ORDER BY sort_no,id""",
                                 (club_id, target_kind, target_id)))
