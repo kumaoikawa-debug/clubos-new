@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>智能生成活动详情风格学习 · 高保真预览</title>
+<style>
+  :root {
+    --paper: #fff;
+    --paper-warm: #f7f6f2;
+    --ink: #171917;
+    --ink-soft: #5a6059;
+    --line: #d8ddd4;
+    --accent: #7db323;
+    --accent-soft: #eef6de;
+    --font-cn: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9ede8; font-family: var(--font-cn); color: var(--ink); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 40px 24px 80px; }
+  .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
+  .intro h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -1px; }
+  .intro p { margin: 0; color: var(--ink-soft); font-size: 14px; }
+  .legend { display: flex; gap: 8px; flex-wrap: wrap; }
+  .legend span { padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; background: #fff; }
+  .stage { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
+  .frame { background: #111; border-radius: 34px; padding: 12px; box-shadow: 0 20px 60px rgba(23,25,23,.18); }
+  .phone { background: var(--paper); border-radius: 24px; overflow: hidden; }
+  .bar { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; font-size: 12px; border-bottom: 1px solid var(--line); }
+  .content { padding: 0 0 48px; }
+  .hero { position: relative; height: 420px; background: linear-gradient(180deg,#d9e1df 0%,#9bacab 55%,#f7fbff 100%); overflow: hidden; }
+  .hero::before { content:""; position:absolute; inset:0; background: repeating-linear-gradient(102deg, rgba(23,25,23,.05) 0 8px, transparent 8px 18px); }
+  .hero .mountain { position: absolute; left: -10%; right: -10%; bottom: -4%; height: 62%; background: #f4f7f7; clip-path: polygon(0 86%, 18% 40%, 31% 66%, 48% 10%, 67% 58%, 79% 37%, 100% 80%, 100% 100%, 0 100%); }
+  .hero .trees { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: repeating-linear-gradient(90deg, #293a32 0 4px, transparent 4px 14px); mask-image: linear-gradient(180deg, transparent, #000 45%); }
+  .hero-copy { position: absolute; left: 24px; right: 24px; top: 48px; }
+  .hero-copy h2 { font-family: "Songti SC", "Noto Serif SC", serif; font-size: 40px; line-height: 1.12; letter-spacing: -2px; margin: 0; }
+  .hero-copy .en { margin-top: 16px; font: 700 12px/1.5 Arial, sans-serif; letter-spacing: 2px; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.3); }
+  .byline { margin: 18px 24px 0; text-align: right; font-size: 11px; letter-spacing: .08em; color: var(--ink-soft); }
+  .lead { margin: 30px 24px 0; padding-top: 24px; border-top: 1px solid var(--line); font-size: 17px; line-height: 1.75; }
+  .lead strong { font-weight: 700; }
+  .facts { margin: 24px 24px 0; display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
+  .fact { border-top: 2px solid var(--ink); padding-top: 10px; }
+  .fact b { display: block; font: 700 18px/1 Arial,sans-serif; }
+  .fact span { display: block; margin-top: 6px; font-size: 11px; color: var(--ink-soft); }
+  .section-title { margin: 48px 24px 0; }
+  .section-title h2 { font-family: "Songti SC", serif; font-size: 30px; margin: 0; }
+  .section-title p { margin: 8px 0 0; font-size: 13px; color: var(--ink-soft); line-height: 1.6; }
+  .route { margin: 24px 24px 0; border-top: 1px solid var(--line); }
+  .route-row { display: flex; align-items: center; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .route-row i { width: 22px; font: 700 12px/1 Arial; color: var(--accent); font-style: normal; }
+  .route-row em { margin-left: auto; font: 10px/1 Arial; color: var(--ink-soft); font-style: normal; }
+  .chapter { margin-top: 48px; }
+  .chapter-no { font: 700 72px/.9 Arial,sans-serif; color: var(--accent); letter-spacing: -4px; padding: 0 20px 8px; }
+  .chapter h3 { font-family: "Songti SC", serif; font-size: 26px; margin: 0 24px 12px; }
+  .photo { margin: 0 24px; height: 260px; background: linear-gradient(180deg,#cfdbd7,#6f847c 48%,#f7f7f4 100%); position: relative; overflow: hidden; }
+  .photo::after { content:""; position:absolute; left: 18%; right: 18%; bottom: 0; height: 42%; background:#f8faf8; clip-path: polygon(0 100%, 30% 8%, 55% 70%, 78% 20%, 100% 100%); }
+  .chapter p { margin: 16px 24px 0; font-size: 14px; line-height: 1.8; }
+  .list { margin: 18px 24px 0; padding: 0; list-style: none; }
+  .list li { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .list li b { color: var(--accent); font: 700 12px/1.8 Arial; }
+  .quote { margin: 48px 24px 0; padding: 32px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: center; font-size: 18px; line-height: 1.7; }
+  .footer-photo { height: 300px; margin-top: 32px; background: linear-gradient(180deg,#dfe7e4 0%,#9fb3aa 60%,#fff 100%); position: relative; }
+  .footer-photo::after { content:""; position:absolute; inset:auto 0 0; height: 40%; background: repeating-linear-gradient(90deg,#293a32 0 3px,transparent 3px 12px); mask-image: linear-gradient(180deg,transparent,#000); }
+  .desktop-note { align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
+  .note-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; margin-bottom: 16px; }
+  .note-card h3 { margin: 0 0 10px; font-size: 16px; }
+  .note-card ul { margin: 0; padding-left: 20px; color: var(--ink-soft); font-size: 14px; line-height: 1.8; }
+  .swatches { display: flex; gap: 8px; margin-top: 12px; }
+  .swatches i { width: 28px; height: 28px; border-radius: 6px; border: 1px solid rgba(0,0,0,.12); display: block; }
+  @media (max-width: 900px) { .stage { grid-template-columns: 1fr; } .intro { align-items: flex-start; flex-direction: column; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="intro">
+    <div>
+      <h1>智能生成活动详情 · 风格学习稿</h1>
+      <p>参考「伊犁冬日沉浸式漫游」提炼：纸感白底 · 墨黑标题 · 单一荧光黄绿 · 摄影主导 · 杂志式章节节奏</p>
+    </div>
+    <div class="legend"><span>封面</span><span>导语</span><span>路书</span><span>01/02/03 章节</span><span>收束</span></div>
+  </div>
+  <div class="stage">
+    <div class="frame"><div class="phone">
+      <div class="bar"><span>9:41</span><span>详情 · 预览</span></div>
+      <div class="content">
+        <div class="hero">
+          <div class="mountain"></div><div class="trees"></div>
+          <div class="hero-copy">
+            <h2>冬日<br>沉浸式漫游</h2>
+            <div class="en">WINTER IN YILI<br>IMMERSIVE ROAMING</div>
+          </div>
+        </div>
+        <div class="byline">CLUBOS OUTDOOR · WINTER 2026</div>
+        <div class="lead"><strong>我们希望：</strong>您能体验到的，不是赶路式的打卡，而是把情绪慢慢打开的一场冬日漫游。</div>
+        <div class="facts">
+          <div class="fact"><b>7天6晚</b><span>行程时长</span></div>
+          <div class="fact"><b>2-4人</b><span>纯玩小团</span></div>
+          <div class="fact"><b>冬季限定</b><span>适合季节</span></div>
+        </div>
+        <div class="section-title"><h2>行程路书</h2><p>从城市到雪原，把每天的期待都写进路线里。</p></div>
+        <div class="route">
+          <div class="route-row"><i>01</i><span>集合与出发</span><em>DAY 1</em></div>
+          <div class="route-row"><i>02</i><span>雪林徒步</span><em>DAY 2</em></div>
+          <div class="route-row"><i>03</i><span>湖边营地</span><em>DAY 3</em></div>
+          <div class="route-row"><i>04</i><span>骑马穿越</span><em>DAY 4</em></div>
+          <div class="route-row"><i>05</i><span>返回解散</span><em>DAY 5</em></div>
+        </div>
+        <div class="chapter">
+          <div class="chapter-no">01</div>
+          <h3>高阶玩法</h3>
+          <div class="photo"></div>
+          <p>白天穿越雪原森林，傍晚回到木屋喝茶。把野性和松弛放进同一天，行程不赶，也不空。</p>
+          <ul class="list"><li><b>NO.1</b><span>雪林徒步：沿林间小路走进安静的雪线</span></li><li><b>NO.2</b><span>湖边露营：在冰面旁看日落与星空</span></li><li><b>NO.3</b><span>自由摄影：留出半天的机动时间</span></li></ul>
+        </div>
+        <div class="chapter">
+          <div class="chapter-no">02</div>
+          <h3>稀缺景观</h3>
+          <div class="photo"></div>
+          <p>一条线路，同时收下雪山、森林和冰湖。好的风景不需要堆满每一分钟，留一点空白，反而更容易记住。</p>
+          <ul class="list"><li><b>01</b><span>自然：雪原、林海、冰湖</span></li><li><b>02</b><span>人文：村落、牧道、当地餐桌</span></li><li><b>03</b><span>漫游：不赶路的半日自由时间</span></li></ul>
+        </div>
+        <div class="chapter">
+          <div class="chapter-no">03</div>
+          <h3>舒适住宿</h3>
+          <div class="photo"></div>
+          <p>住宿安排以位置干净、步行方便为先。每天住在哪里、为什么这样安排，都写清楚，便于判断是否适合自己。</p>
+          <ul class="list"><li><b>01</b><span>雪原酒店 · 2晚</span></li><li><b>02</b><span>湖畔民宿 · 1晚</span></li><li><b>03</b><span>林间木屋 · 1晚</span></li></ul>
+        </div>
+        <div class="quote">把看到风景的时间，还给旅行本身。</div>
+        <div class="footer-photo"></div>
+      </div>
+    </div></div>
+    <div class="desktop-note">
+      <div class="note-card"><h3>从参考图学到的规则</h3><ul><li>图不是装饰，是章节主角；每章一张主图。</li><li>章节编号用单一强调色，字号大但不承载信息。</li><li>信息用细线列表，不用圆角卡片堆叠。</li><li>导语负责定调，关键事实负责扫读。</li></ul></div>
+      <div class="note-card"><h3>产品化改写</h3><ul><li>不编造酒店/品牌/路线，只读取真实字段。</li><li>手绘路线改为节点列表，避免 SVG 依赖。</li><li>英文只留一行副题，减少装饰性空话。</li><li>输出保持白名单 HTML，便于富文本编辑与保存。</li></ul></div>
+      <div class="note-card"><h3>色板</h3><div class="swatches"><i style="background:#fff"></i><i style="background:#f7f6f2"></i><i style="background:#171917"></i><i style="background:#5a6059"></i><i style="background:#d8ddd4"></i><i style="background:#7db323"></i><i style="background:#eef6de"></i></div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
