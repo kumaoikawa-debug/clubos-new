@@ -1290,6 +1290,14 @@ function actPickRenderList(){
   const active=box.querySelector('.act-pick__item.active');
   if(active&&active.scrollIntoView)active.scrollIntoView({block:'nearest'});
 }
+function chanShape(s){
+  if(s==='grid')return '<span class="cs-grid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>';
+  if(s==='poster')return '<span class="cs-poster"><b></b><i></i><i></i></span>';
+  if(s==='hero')return '<span class="cs-hero"><b></b><i></i></span>';
+  if(s==='code')return '<span class="cs-code"><i></i><i></i><i></i></span>';
+  if(s==='wechat')return '<span class="cs-wechat"><b></b><i></i><i></i><i></i></span>';
+  return '<span class="cs-long"><b></b><i></i><i></i><i></i></span>';
+}
 function actPickMount(host,acts,counts){
   actPickClose();
   ActPick.host=host; ActPick.acts=acts||[]; ActPick.counts=counts||{};
@@ -1401,15 +1409,25 @@ async function loadContent(){
   if(pickHost)actPickMount(pickHost,acts,counts);
   const a=acts.find(x=>x.id===keep)||acts[0];
   currentActivity=a;
+  // 宣传渠道重设计（2026-12-12）：按「图文内容 / 图片物料 / 实用工具」三组呈现，
+  // 每项给产出形态缩略图 + 一句话说明 + 免费/扣积分标注 + 按动作区分的按钮文案。
+  // 只改呈现层：genOrHero 调用、后端接口与扣费分支一律不动。
   const cards=[
-    ['longpic','智能宣传长图','按活动主题与照片自由编排长图，每场版式不同，可预览、复制和下载高清图片'],
-    ['wechat','公众号长图','一键把活动详情的全部信息（活动内容 / 行程 / 费用说明 / 出行清单 / 领队 / 团期价格 / 注意事项）排版成一张 750px 长图；不调用智能、不扣 Credits，生成后可预览、下载高清图、复制到公众号'],
-    ['xhs','小红书图文','文案为主：独立标题、Hook、正文与话题标签可直接复制走；另出一张 1080×1440 首页海报，并把其余现场照片裁成 3:4 九宫格配图'],
-    ['poster','活动招募海报','用活动真实封面 + 智能文案在本地合成 1080×1440 海报，可直接下载'],
-    ['hero','智能主视觉海报','零上传也能生成一张符合活动调性的户外主视觉，自动设为活动封面，详情页与长图直接采用'],
-    ['minicode','活动小程序码','每场活动生成专属宣传码，扫码直达该活动详情页；可下载打印到海报/物料，已自动放入下方内容中心']
+    {k:'longpic',  g:'图文内容', t:'智能宣传长图',   d:'照片自由编排，每场版式都不同',       s:'long',   a:'生成长图', free:false},
+    {k:'wechat',   g:'图文内容', t:'公众号长图',     d:'活动详情整页转长图，可直接复制',     s:'wechat', a:'生成长图', free:true},
+    {k:'xhs',      g:'图文内容', t:'小红书图文',     d:'标题 + Hook + 正文 + 九宫格配图',   s:'grid',   a:'生成图文', free:false},
+    {k:'poster',   g:'图片物料', t:'活动招募海报',   d:'真实封面 + 文案合成 1080×1440',     s:'poster', a:'生成海报', free:false},
+    {k:'hero',     g:'图片物料', t:'智能主视觉海报', d:'零上传生成户外主视觉，并设为封面',   s:'hero',   a:'生成海报', free:false},
+    {k:'minicode', g:'实用工具', t:'活动小程序码',   d:'专属宣传码，扫码直达活动详情',       s:'code',   a:'获取码',   free:true}
   ];
-  $('#channelArea').innerHTML=cards.map(x=>`<div class="card channel-card"><div><strong>${x[1]}</strong><p>${x[2]}</p><div class="sub">当前活动：${esc(a.title)}</div></div><button class="btn secondary" onclick="genOrHero('${x[0]}',${a.id})">智能生成</button></div>`).join('');
+  const groups=[['图文内容','3 项'],['图片物料','2 项'],['实用工具','1 项']];
+  $('#channelArea').className='chan-groups';
+  $('#channelArea').innerHTML=groups.map(([g,n])=>{
+    const items=cards.filter(x=>x.g===g);
+    return `<div class="chan-group"><div class="chan-group__hd"><strong>${esc(g)}</strong><span>${esc(n)}</span></div><div class="chan-group__bd">`
+      +items.map(x=>`<div class="chan-tile"><div class="chan-tile__thumb chan-thumb--${x.s}">${chanShape(x.s)}</div><div class="chan-tile__main"><h4>${esc(x.t)}</h4><p>${esc(x.d)}</p><div class="chan-tile__foot"><span class="chan-cost${x.free?' is-free':''}">${x.free?'免费':'扣积分'}</span><button class="btn secondary" onclick="genOrHero('${x.k}',${a.id})">${esc(x.a)}</button></div></div></div>`).join('')
+      +`</div></div>`;
+  }).join('');
   renderRecapPanel();
   // 已生成内容里补上「这是哪场活动的」——以前只显示 活动 #12，活动一多就认不出来。
   // activity_id<=0 的是「独立回顾」（不绑定系统活动，见 2026-10-30 解耦），单独标注。

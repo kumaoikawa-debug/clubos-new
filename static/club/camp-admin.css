@@ -431,3 +431,41 @@
 .ca-mwb .ca-rt__canvas .ca-rt-video{display:flex;align-items:center;justify-content:center;aspect-ratio:16/9;border-radius:8px;background:#1d2b24;color:#fff;font-size:12px;margin:8px 0}
 .ca-mwb .ca-rt__foot{display:flex;justify-content:space-between;gap:12px;padding:8px 14px;background:#fbfcfb;border-top:1px solid #e8eee9;color:#8a9a90;font-size:11.5px}
 @media(max-width:760px){.ca-mwb .ca-rt__ai{margin-left:0}.ca-mwb .ca-rt__head,.ca-mwb .ca-rt__foot{flex-direction:column;align-items:flex-start}.ca-mwb .ca-rt__canvas{min-height:260px}}
+
+/* ===== 宣传中心重设计（2026-12-12）：分组磁贴 + 产出形态缩略 ===== */
+.chan-groups{display:flex;flex-direction:column;gap:22px}
+.chan-group__hd{display:flex;align-items:center;gap:10px;margin-bottom:11px}
+.chan-group__hd strong{font-size:14px;font-weight:650;color:var(--text,#1f2b24)}
+.chan-group__hd span{font-size:11px;color:var(--muted,#8a9a90);background:var(--bg,#f4f7f4);border-radius:999px;padding:2px 9px}
+.chan-group__bd{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:1100px){.chan-group__bd{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.chan-group__bd{grid-template-columns:minmax(0,1fr)}}
+.chan-tile{display:flex;gap:14px;background:#fff;border:1px solid var(--line,#e5ece7);border-radius:16px;padding:14px;box-shadow:0 1px 3px rgba(23,54,40,.04);transition:border-color .18s,transform .18s,box-shadow .18s}
+.chan-tile:hover{border-color:#b9d8b9;transform:translateY(-2px);box-shadow:0 6px 18px rgba(28,60,44,.09)}
+.chan-tile__thumb{flex:0 0 76px;height:96px;border-radius:11px;background:linear-gradient(155deg,#f2f7f2,#eaf1ec);border:1px solid #e2ebe4;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.chan-tile__main{flex:1;min-width:0;display:flex;flex-direction:column}
+.chan-tile__main h4{font-size:14px;font-weight:700;margin:1px 0 5px;color:var(--text,#1c2b24)}
+.chan-tile__main p{margin:0;font-size:12px;line-height:1.55;color:var(--muted,#6c7d73);flex:1}
+.chan-tile__foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+.chan-cost{font-size:11px;font-weight:600;color:#9a6a2e;background:#fbf3e4;border:1px solid #f0dfbd;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.chan-cost.is-free{color:#2c7a52;background:#eaf6ee;border-color:#c7e7d1}
+.chan-tile__foot .btn{padding:7px 14px;font-size:12px;white-space:nowrap}
+.chan-thumb--grid .cs-grid,.chan-thumb--long .cs-long,.chan-thumb--wechat .cs-wechat,.chan-thumb--poster .cs-poster,.chan-thumb--hero .cs-hero,.chan-thumb--code .cs-code{display:inline-flex}
+.cs-grid{display:grid!important;grid-template-columns:repeat(3,13px);grid-template-rows:repeat(3,13px);gap:2px}
+.cs-grid i{background:#cfe3d4;border-radius:1px}.cs-grid i:first-child{background:#3f8a5c}
+.cs-long,.cs-wechat{flex-direction:column;gap:3px;width:34px;padding:5px 4px;background:#fff;border:1px solid #d8e6dc;border-radius:3px}
+.cs-long b,.cs-wechat b{height:5px;background:#3f8a5c;border-radius:2px;margin-bottom:1px}
+.cs-wechat b{background:#4a7fb5}.cs-long i,.cs-wechat i{height:3px;background:#d3ded6;border-radius:2px}
+.cs-long i:nth-child(3),.cs-wechat i:nth-child(3){width:82%}.cs-long i:last-child,.cs-wechat i:last-child{width:60%}
+.cs-poster{flex-direction:column;width:40px;height:56px;background:#fff;border:1px solid #d8e6dc;border-radius:3px;overflow:hidden}
+.cs-poster b{height:30px;background:linear-gradient(135deg,#7aa88a,#3f6f52)}
+.cs-poster i{height:3px;background:#d3ded6;border-radius:2px;margin:5px 4px 0}.cs-poster i:last-child{width:60%}
+.cs-hero{align-items:flex-end;width:40px;height:56px;border-radius:3px;background:linear-gradient(155deg,#cfe0d2,#5b8f6e);position:relative}
+.cs-hero b{position:absolute;inset:0;background:linear-gradient(180deg,transparent 40%,rgba(20,45,32,.45))}
+.cs-hero i{width:24px;height:3px;background:#fff;border-radius:2px;margin:0 0 7px 5px;z-index:1}
+.cs-code{display:grid!important;grid-template-columns:repeat(3,14px);grid-template-rows:repeat(3,14px);gap:2px;background:#fff;padding:4px;border:1px solid #d8e6dc;border-radius:4px}
+.cs-code i{border:2px solid #2f6d4c;border-radius:2px}.cs-code i:nth-child(2),.cs-code i:nth-child(3),.cs-code i:nth-child(4),.cs-code i:nth-child(6),.cs-code i:nth-child(7),.cs-code i:nth-child(8){border-color:#bcd6c3;border-width:1px}
+
+/* 宣传中心：活动选择器里的状态标签不换行、让出宽度给活动标题 */
+.chan-picker .act-pick__btn .tag{flex:0 0 auto;white-space:nowrap;max-width:none;font-size:11px;padding:3px 9px}
+.chan-picker .act-pick__btn .act-pick__meta{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
