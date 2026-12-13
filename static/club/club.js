@@ -1938,12 +1938,17 @@ async function loadMembers(){skel('#tierList',3);
   renderInviteReward();
   renderBuyGiftCampaigns(buyGifts);
   renderCampaignGrantLog(grantLog);
+  const MALL_TYPE_ICON={coupon:'优惠券',activity:'活动',service:'服务',goods:'实物'};
   $('#mallItemList').innerHTML=(mall||[]).map(x=>{
     const iu=String(x.image_url||'').trim();
-    const th=iu?`<img src="${esc(iu)}" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex:0 0 auto" onerror="this.remove()">`:'';
-    const pickup=(x.item_type==='goods')?`${Number(x.pickup_self)||0?` 自取`:''}${Number(x.pickup_mail)||0?`${(Number(x.pickup_self)||0)?'/':''}邮寄`:''}`:'';
-    return `<div class="list-row"><div style="display:flex;gap:10px;align-items:center;flex:1;min-width:0">${th}<div class="list-row__main"><div class="list-row__title">${esc(x.title)} <span class="tag">${esc(x.typeName||x.item_type)}</span>${x.status!=='active'?' <span class="tag orange">已下架</span>':''}</div><div class="list-row__sub">${x.points_cost} 活动积分${Number(x.extra_price||0)>0?` + ¥${esc(x.extra_price)}`:''} · 库存 ${x.stock==null?'不限':x.stock}${x.per_user_limit?` · 每人限 ${x.per_user_limit} 件`:''}${pickup?` · ${pickup}`:''}${x.item_type==='coupon'&&x.refTitle?` · 关联券「${esc(x.refTitle)}」`:''}${x.description?` · ${esc(x.description)}`:''}</div></div></div><div class="list-row__end"><button class="btn ghost" onclick="editMallItem(${x.id})">编辑</button><button class="btn ghost" onclick="delMallItem(${x.id})">删除</button></div></div>`;
-  }).join('')||'<div class="empty">还没有兑换商品，点「＋ 兑换商品」上架</div>';
+    const ty=esc(x.typeName||MALL_TYPE_ICON[x.item_type]||x.item_type||'商品');
+    const off=x.status!=='active';
+    const cover=iu?`<img src="${esc(iu)}" alt="" loading="lazy" onerror="this.style.display='none'">`:`<span class="mi-ph">${esc(MALL_TYPE_ICON[x.item_type]||'礼')}</span>`;
+    const pickup=(x.item_type==='goods')?`${Number(x.pickup_self)||0?'自取':''}${Number(x.pickup_mail)||0?`${(Number(x.pickup_self)||0)?' / ':''}邮寄`:''}`:'';
+    const meta=[`库存 ${x.stock==null?'不限':x.stock}`,x.per_user_limit?`每人限 ${x.per_user_limit} 件`:'',pickup?`${pickup}`:'',x.item_type==='coupon'&&x.refTitle?`关联「${esc(x.refTitle)}」`:''].filter(Boolean);
+    return `<div class="mi-card${off?' is-off':''}"><div class="mi-cover">${cover}<span class="mi-type">${ty}</span>${off?'<span class="mi-off-tag">已下架</span>':''}</div><div class="mi-body"><h4 title="${esc(x.title)}">${esc(x.title)}</h4><div class="mi-price">${x.points_cost} <small>活动积分</small>${Number(x.extra_price||0)>0?`<em>+ ¥${esc(x.extra_price)}</em>`:''}</div>${x.description?`<p class="mi-desc" title="${esc(x.description)}">${esc(x.description)}</p>`:''}<div class="mi-meta">${meta.map(m=>`<span>${m}</span>`).join('')}</div></div><div class="mi-foot"><button class="btn ghost sm" onclick="editMallItem(${x.id})">编辑</button><button class="btn ghost sm" onclick="delMallItem(${x.id})">删除</button></div></div>`;
+  }).join('')||'<div class="empty" style="grid-column:1/-1">还没有上架商品，点右上「＋ 上架商品」创建第一个兑换项</div>';
+  $('#mallItemList').className='mall-grid'+(mall&&mall.length?'':' is-empty');
   $('#memberOrderList').innerHTML=(orders||[]).map(x=>`<div class="list-row"><div class="list-row__main"><div class="list-row__title">${esc(x.user_name||'用户')} · 「${esc(x.tier_name)}」会员卡 <span class="tag">${money(x.amount)}</span></div><div class="list-row__sub">有效期 ${esc((x.valid_from||'').slice(0,10))} 至 ${esc((x.valid_to||'').slice(0,10))} · ${x.months} 个月 · 订单 #${x.id}</div></div></div>`).join('')||'<div class="empty">还没有购买记录（开通「购买会员」并为等级设置购买开通后，顾客即可在 C 端购买）</div>';
   /* 2026-12-10 兑换记录表格化：福利券 + 积分商城合并成一张表，点「详情」看完整信息
      （积分商城实物单含顾客预留的收货地址，据此邮寄） */

@@ -469,3 +469,30 @@
 /* 宣传中心：活动选择器里的状态标签不换行、让出宽度给活动标题 */
 .chan-picker .act-pick__btn .tag{flex:0 0 auto;white-space:nowrap;max-width:none;font-size:11px;padding:3px 9px}
 .chan-picker .act-pick__btn .act-pick__meta{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ===== 积分商城 UI 优化（2026-12-13）：满宽商品卡片墙 ===== */
+.mall-sec-head{display:flex;align-items:baseline;gap:12px;margin:4px 2px 12px}
+.mall-sec-head h3{margin:0;font-size:16px;font-weight:800;color:var(--text,#1c2b24)}
+.mall-sec-head .mall-sec-hint{font-size:11px;color:var(--muted,#8a9a90);letter-spacing:.2px}
+.mall-sec-head .btn{margin-left:auto}
+.mall-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px;align-items:stretch}
+.mall-grid.is-empty{display:block}
+.mi-card{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line,#e5ece7);border-radius:18px;overflow:hidden;box-shadow:0 2px 10px rgba(23,54,40,.05);transition:border-color .18s,transform .18s,box-shadow .18s}
+.mi-card:hover{border-color:#b9d8b9;transform:translateY(-3px);box-shadow:0 10px 26px rgba(28,60,44,.12)}
+.mi-card.is-off{opacity:.66}
+.mi-cover{position:relative;height:120px;background:linear-gradient(150deg,#eef4ef,#dce9df);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.mi-cover>img{width:100%;height:100%;object-fit:cover;display:block}
+.mi-ph{font-size:38px;font-weight:850;color:#7fae90;letter-spacing:2px}
+.mi-type{position:absolute;left:10px;top:10px;background:rgba(255,255,255,.94);color:#156243;font-size:11px;font-weight:800;padding:3px 10px;border-radius:999px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.mi-off-tag{position:absolute;right:10px;top:10px;background:#aa5a15;color:#fff;font-size:10px;font-weight:800;padding:3px 9px;border-radius:999px}
+.mi-body{padding:13px 15px 6px;flex:1;min-width:0;display:flex;flex-direction:column}
+.mi-body h4{margin:0 0 6px;font-size:14px;font-weight:750;color:var(--text,#1c2b24);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mi-price{font-size:19px;font-weight:850;color:#156243;line-height:1.2}
+.mi-price small{font-size:11px;font-weight:600;color:#6c7d73}
+.mi-price em{font-style:normal;font-size:12px;font-weight:700;color:#aa5a15;margin-left:6px}
+.mi-desc{margin:8px 0 0;font-size:12px;line-height:1.5;color:var(--muted,#6c7d73);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mi-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto;padding-top:10px}
+.mi-meta span{font-size:11px;color:#5c6b64;background:#f2f6f3;border-radius:6px;padding:2px 8px}
+.mi-foot{display:flex;gap:8px;padding:10px 15px 14px}
+.mi-foot .btn{flex:1}
+@media(max-width:680px){.mall-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.mi-cover{height:96px}}
