@@ -4448,7 +4448,7 @@ let SETTINGS_TAB='brand';
 const SET_TAB_LOAD={brand:()=>loadSettings(),
   leaders:async()=>{await loadLeaders()},
   biz:async()=>{await loadBizSection()},
-  home:async()=>{await loadHomeBanners()},
+  home:async()=>{await loadHomeBanners();await loadHomeTemplate()},
   cprofile:async()=>{await loadCProfile()},
   credits:async()=>{await loadCredits();await loadAIUsage()},
   pay:async()=>{await loadPayAccount()},
@@ -4479,6 +4479,7 @@ window.setTab=async name=>{
     if(el)el.style.display=p===name?'':'none';
   });
   if(name==='modsw')window.modSwSubTab(legacyBiz?'biz':MODSW_SUB_LAST);
+  if(name==='home')window.homeSubTab(HOME_SUB_LAST);
   try{await SET_TAB_LOAD[name]()}catch(e){}
 };
 async function loadSettings(){
@@ -4847,6 +4848,59 @@ async function deleteBizItem(i){
   bizCfg.items.splice(Number(i),1);
   await persistBiz();
 }
+
+/* ===== 首页设置 · 子页签与模板选择（2026-12-14）=========================
+   首页设置拆两个子页：轮播设置（原功能不变）+ 模板选择（immersive 默认 + 五款）。
+   切换 PATCH /api/club/{id}/home-template，立即生效；C 端读 public_club.homeTemplate。 */
+let HOME_SUB_LAST='banner';
+window.homeSubTab=which=>{
+  const key=which==='tpl'?'tpl':'banner';
+  HOME_SUB_LAST=key;
+  document.querySelectorAll('#homeSubTabs .set-tab').forEach(b=>b.classList.toggle('active',b.getAttribute('data-homesub')===key));
+  const banner=$('#homeSub-banner'),tpl=$('#homeSub-template');
+  if(banner)banner.style.display=key==='banner'?'':'none';
+  if(tpl)tpl.style.display=key==='tpl'?'':'none';
+  if(key==='tpl'&&typeof loadHomeTemplate==='function')loadHomeTemplate().catch(()=>{});
+};
+const HOME_TPL_META=[
+  ['immersive','全屏沉浸式','默认 · 现在的全屏首页，山野大图 + 活动瀑布流','home-tp-immersive.png'],
+  ['A','山系生活方式','森林绿 × 米白，大图叙事 + 编号分类 + 周末精选','home-tp-a.png'],
+  ['B','潮酷运动','深黑 × 荧光绿，挑战主题 + 运动分类','home-tp-b.png'],
+  ['E','户外杂志','杂志封面式排版，编辑精选双栏卡','home-tp-e.png'],
+  ['F','同伴组队','组队招募版式，正在组队的队伍与人数','home-tp-f.png'],
+  ['G','极简报名','日期条 + 筛选器，按出发日期快速找活动','home-tp-g.png']];
+let homeTplCur='immersive';
+function tplPreviewUrl(file){return '/static/club/assets/'+file+'?v=20261214a';}
+async function loadHomeTemplate(){
+  const grid=$('#homeTplGrid'),tag=$('#homeTplTag');
+  if(!grid)return;
+  let r;
+  try{r=await api(`/api/club/${CLUB}/home-template`,{cache:'no-store'})}
+  catch(e){grid.innerHTML='<div class="empty">模板读取失败：'+esc(e.message||'请重试')+'</div>';return}
+  homeTplCur=r.homeTemplate||'immersive';
+  if(tag){tag.className='tag info';tag.textContent='当前：'+((HOME_TPL_META.find(x=>x[0]===homeTplCur)||[])[1]||homeTplCur)}
+  grid.innerHTML=HOME_TPL_META.map(([k,name,desc,file])=>{
+    const on=k===homeTplCur;
+    return '<div class="tpl-card'+(on?' on':'')+'">'
+      +'<div class="tpl-card__pic"><img src="'+esc(tplPreviewUrl(file))+'" alt="'+esc(name)+' 预览" loading="lazy" onerror="this.closest(\'.tpl-card__pic\').classList.add(\'is-fallback\');this.remove()">'
+      +'<span class="tpl-card__mark">'+(on?'使用中':'')+'</span></div>'
+      +'<div class="tpl-card__body"><div class="tpl-card__name">'+esc(name)+(on?' <span class="tag info">当前模板</span>':'')+'</div>'
+      +'<div class="tpl-card__desc">'+esc(desc)+'</div>'
+      +(on?'<button class="btn ghost" type="button" disabled>使用中</button>'
+          :'<button class="btn secondary" type="button" onclick="setHomeTemplate(\''+k+'\')">使用这款</button>')
+      +'</div></div>';
+  }).join('');
+}
+window.setHomeTemplate=async t=>{
+  if(t===homeTplCur)return;
+  const meta=HOME_TPL_META.find(x=>x[0]===t)||[t,t,''];
+  const ok=await uxConfirm({title:'切换首页模板',message:'切换为「'+meta[1]+'」？C 端网页版首页立即生效，顾客下次打开就是新版式；随时可以切回来。活动、报名、订单与支付不受影响。',confirmText:'切换'});
+  if(!ok)return;
+  const r=await api(`/api/club/${CLUB}/home-template`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({template:t})});
+  homeTplCur=r.homeTemplate||t;
+  loadHomeTemplate().catch(()=>{});
+  toast('首页模板已切换为「'+meta[1]+'」· C 端立即生效');
+};
 
 /* ===== 首页运营轮播（C 端首页顶部 banner 自定义 · 2026-10-26）=================
    替换写死的「最近 5 场活动」hero。老板可自定义图片、轮播间隔、跳转目标（活动/商品）。

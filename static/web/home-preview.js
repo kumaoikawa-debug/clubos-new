@@ -6,10 +6,12 @@
 (function(){
   const q=new URLSearchParams(location.search);
   const wanted=String(q.get('homePreview')||'').trim().toUpperCase();
-  if(!wanted)return;
   const VARIANTS={A:'山系生活方式',B:'潮酷运动',E:'户外杂志',F:'同伴组队',G:'极简报名'};
-  if(!VARIANTS[wanted])return;
-  let active=VARIANTS[wanted]?wanted:'A';
+  /* PREVIEW=开发预览态（?homePreview=X）。否则进入「正式首页模板态」：
+     读俱乐部 homeTemplate，是五款之一就把模板渲染进 #whome（隐藏默认首页内容，
+     保留真实顶栏/底栏与业务导航）；immersive 或读取失败一律不动正式首页。 */
+  const PREVIEW=!!VARIANTS[wanted];
+  let active=PREVIEW?wanted:'A';
 
   const IMG={
     mountain:'/static/web/home-preview/assets/mountain.png',
@@ -19,9 +21,10 @@
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money=n=>'¥'+Number(n||0).toLocaleString('zh-CN',{maximumFractionDigits:2});
   const $=s=>document.querySelector(s);
+  const cityLabel=()=>esc(String((state.club&&state.club.city)||'').trim()||'成都')+'  ▾';
 
   /* ── 状态 ─────────────────────────────────────────────────────────────── */
-  const state={ready:false,error:'',acts:[],cats:[],teams:[]};
+  const state={ready:false,error:'',acts:[],cats:[],teams:[],club:null};
   const g={query:'',type:'全部类型',difficulty:'不限',price:'不限',distance:'不限',date:null};
 
   /* ── 工具 ─────────────────────────────────────────────────────────────── */
@@ -59,10 +62,11 @@
     return `<nav class="bottom-nav" aria-label="预览导航">${labels.map((l,i)=>`<button type="button" data-nav="${map[i]||'wactivities'}" ${i===0?'aria-current="page"':''}><span class="nav-symbol" aria-hidden="true">${['⌂','▤','◎','○'][i]}</span><span>${esc(l)}</span></button>`).join('')}<span class="home-indicator" aria-hidden="true"></span></nav>`;
   }
   function heading(title,label='',act='all'){return `<div class="section-head"><h2>${esc(title)}</h2>${label?action(label,act,'','text-link'):''}</div>`;}
-  function activityCard(a,{meta='',price='',booking=false,image=IMG.mountain}={}){
-    return `<article class="activity-card ${booking?'booking-card':''}">${photo(image)}<div class="activity-info"><h3>${esc(a.title)}</h3><p>${esc(meta)}</p><strong>${esc(price||priceOf(a))}</strong></div>${action(booking?'查看活动':'›','detail',a.id,booking?'booking-button':'card-arrow')}</article>`;
+  function activityCard(a,{meta='',price='',booking=false,image=null}={}){
+    return `<article class="activity-card ${booking?'booking-card':''}">${photo(image||a.cover||IMG.mountain)}<div class="activity-info"><h3>${esc(a.title)}</h3><p>${esc(meta)}</p><strong>${esc(price||priceOf(a))}</strong></div>${action(booking?'查看活动':'›','detail',a.id,booking?'booking-button':'card-arrow')}</article>`;
   }
   function shell(v,content,labels){
+    if(!PREVIEW)return `<div class="phone variant-${v} ht-live-body"><div class="screen-content">${content}</div></div>`;
     return `<section class="phone variant-${v}" data-variant="${v}" aria-label="${v}款首页预览"><div class="screen-content">${content}</div>${nav(labels)}</section>`;
   }
 
@@ -71,19 +75,19 @@
     const acts=pickActs(2),hero=state.acts[0];
     const heroCta=hero?action('去看看  ›','detail',hero.id,'hero-cta'):action('去看看  ›','all','','hero-cta');
     const cards=acts.length?acts.map(a=>activityCard(a,{meta:metaOf(a)})).join(''):'<div class="hp-empty">暂无可展示活动</div>';
-    return shell('A',`<header class="a-header">${action('成都  ▾','all','','city')}<h1>今天，去山里。</h1><p>把周末交给自然</p></header><section class="hero hero-a">${photo(IMG.mountain,'hero-photo')}<div class="hero-shade"></div><span class="hero-tag">本周精选</span><div class="hero-copy"><h2>向山而行</h2><p>川西轻徒步 · 小团出发</p></div>${heroCta}</section><section class="a-categories">${heading('探索户外','全部  ›')}<div class="category-tiles">${['徒步','登山','露营','攀岩'].map((x,i)=>`<button type="button" data-action="category" data-value="${esc(x)}"><span>0${i+1}</span><b>${esc(x)}</b></button>`).join('')}</div></section><section class="a-list">${heading('周末出发','更多  ›')}<div class="activity-list">${cards}</div></section>`);
+    return shell('A',`<header class="a-header">${action(cityLabel(),'all','','city')}<h1>今天，去山里。</h1><p>把周末交给自然</p></header><section class="hero hero-a">${photo((state.acts[0]&&state.acts[0].cover)||IMG.mountain,'hero-photo')}<div class="hero-shade"></div><span class="hero-tag">本周精选</span><div class="hero-copy"><h2>向山而行</h2><p>川西轻徒步 · 小团出发</p></div>${heroCta}</section><section class="a-categories">${heading('探索户外','全部  ›')}<div class="category-tiles">${['徒步','登山','露营','攀岩'].map((x,i)=>`<button type="button" data-action="category" data-value="${esc(x)}"><span>0${i+1}</span><b>${esc(x)}</b></button>`).join('')}</div></section><section class="a-list">${heading('周末出发','更多  ›')}<div class="activity-list">${cards}</div></section>`);
   }
   function B(){
     const acts=pickActs(2),hero=state.acts[0];
     const heroCta=hero?action('立即探索  ›','detail',hero.id,'hero-cta'):action('立即探索  ›','all','','hero-cta');
-    const cards=acts.length?acts.map((a,i)=>activityCard(a,{meta:metaOf(a),image:i===0?IMG.ferrata:IMG.mountain})).join(''):'<div class="hp-empty">暂无可展示活动</div>';
-    return shell('B',`<header class="b-header"><div class="split"><h1 class="latin">GO OUTSIDE.</h1>${action('成都  ▾','all','','city')}</div><p>不止于日常</p></header><section class="hero hero-b">${photo(IMG.ferrata,'hero-photo')}<div class="hero-shade"></div><span class="hero-tag">CHALLENGE 01</span><div class="hero-copy"><h2>突破<span>你的边界</span></h2><p>飞拉达 · 岩壁挑战</p></div>${heroCta}</section><section class="b-categories">${heading('你的下一场挑战')}<div class="pills">${['徒步','攀岩','飞拉达','越野'].map((x,i)=>pill(x,'category',x,i===2?'selected':'')).join('')}</div></section><section class="b-list">${heading('热门活动','查看全部  ›')}<div class="activity-list">${cards}</div></section>`,['首页','活动','发现','我的']);
+    const cards=acts.length?acts.map(a=>activityCard(a,{meta:metaOf(a)})).join(''):'<div class="hp-empty">暂无可展示活动</div>';
+    return shell('B',`<header class="b-header"><div class="split"><h1 class="latin">GO OUTSIDE.</h1>${action(cityLabel(),'all','','city')}</div><p>不止于日常</p></header><section class="hero hero-b">${photo((state.acts[0]&&state.acts[0].cover)||IMG.ferrata,'hero-photo')}<div class="hero-shade"></div><span class="hero-tag">CHALLENGE 01</span><div class="hero-copy"><h2>突破<span>你的边界</span></h2><p>飞拉达 · 岩壁挑战</p></div>${heroCta}</section><section class="b-categories">${heading('你的下一场挑战')}<div class="pills">${['徒步','攀岩','飞拉达','越野'].map((x,i)=>pill(x,'category',x,i===2?'selected':'')).join('')}</div></section><section class="b-list">${heading('热门活动','查看全部  ›')}<div class="activity-list">${cards}</div></section>`,['首页','活动','发现','我的']);
   }
   function E(){
     const acts=pickActs(2),hero=state.acts[0];
     const imgs=[IMG.mountain,IMG.ferrata];
-    const cards=acts.length?acts.map((a,i)=>`<button type="button" class="editorial-card" data-action="detail" data-value="${a.id}">${photo(imgs[i%imgs.length])}<h3>${esc(a.title)}</h3><p>${esc(metaOf(a,' / '))}</p><strong>${esc(priceOf(a))}</strong></button>`).join(''):'<div class="hp-empty">暂无可展示活动</div>';
-    return shell('E',`<header class="e-header"><div class="split"><h1 class="latin">FIELD NOTES</h1><b class="edition latin">VOL. 01</b></div><p>山野之间 / 户外生活志</p></header><button type="button" class="hero hero-e" data-action="${hero?'detail':'all'}" data-value="${hero?hero.id:''}">${photo(IMG.hikers,'hero-photo')}<div class="hero-shade"></div><div class="magazine-title latin">WILD<span>WEEKEND</span></div><div class="hero-copy"><h2>去远一点的地方。</h2><p>12月 · 山野周末企划</p></div></button><div class="editorial-label">本期精选 / 01—02</div><div class="editorial-grid">${cards}</div>`);
+    const cards=acts.length?acts.map((a,i)=>`<button type="button" class="editorial-card" data-action="detail" data-value="${a.id}">${photo(a.cover||imgs[i%imgs.length])}<h3>${esc(a.title)}</h3><p>${esc(metaOf(a,' / '))}</p><strong>${esc(priceOf(a))}</strong></button>`).join(''):'<div class="hp-empty">暂无可展示活动</div>';
+    return shell('E',`<header class="e-header"><div class="split"><h1 class="latin">FIELD NOTES</h1><b class="edition latin">VOL. 01</b></div><p>山野之间 / 户外生活志</p></header><button type="button" class="hero hero-e" data-action="${hero?'detail':'all'}" data-value="${hero?hero.id:''}">${photo((state.acts[0]&&state.acts[0].cover)||IMG.hikers,'hero-photo')}<div class="hero-shade"></div><div class="magazine-title latin">WILD<span>WEEKEND</span></div><div class="hero-copy"><h2>去远一点的地方。</h2><p>12月 · 山野周末企划</p></div></button><div class="editorial-label">本期精选 / 01—02</div><div class="editorial-grid">${cards}</div>`);
   }
   function F(){
     const teams=state.teams.slice(0,2),imgs=[IMG.mountain,IMG.ferrata];
@@ -94,7 +98,7 @@
     return shell('F',`<header class="f-header"><div class="split"><h1>一起去野</h1>${pill('＋ 发起','all','','create-button')}</div><p>找到同频的户外伙伴</p></header><section class="team-hero"><div class="team-hero-copy"><h2>周末，<br>约个山友。</h2><p>户外不必一个人</p>${pill('找搭子  ›','all','','team-cta')}</div>${photo(IMG.hikers)}</section><div class="pills f-filters">${['推荐','附近','新手友好','女生同行'].map((x,i)=>pill(x,'team-filter',x,i===0?'selected':'')).join('')}</div><section class="f-list">${heading('正在组队','全部 ›')}${cards}</section>`,['首页','组队','消息','我的']);
   }
   function G(){
-    return shell('G',`<header class="g-header split"><h1>活动</h1>${action('成都  ▾','all','','city')}</header><label class="search"><span aria-hidden="true">⌕</span><input type="search" id="g-search" placeholder="搜索活动或目的地" value="${esc(g.query)}" aria-label="搜索活动或目的地"></label><section class="date-section"><h2>选择出发日期</h2><div class="date-row">${gDateRow()}</div></section><div class="g-filters">${gFilters()}</div><section class="g-list" id="g-results">${gResults()}</section>`,['活动','订单','收藏','我的']);
+    return shell('G',`<header class="g-header split"><h1>活动</h1>${action(cityLabel(),'all','','city')}</header><label class="search"><span aria-hidden="true">⌕</span><input type="search" id="g-search" placeholder="搜索活动或目的地" value="${esc(g.query)}" aria-label="搜索活动或目的地"></label><section class="date-section"><h2>选择出发日期</h2><div class="date-row">${gDateRow()}</div></section><div class="g-filters">${gFilters()}</div><section class="g-list" id="g-results">${gResults()}</section>`,['活动','订单','收藏','我的']);
   }
   function gDates(){
     const out=[];const base=new Date();base.setHours(0,0,0,0);
@@ -150,13 +154,13 @@
   }
   function gResults(){
     const items=gMatching(),dates=gDates(),sel=dates.find(x=>x.iso===g.date)||dates[0];
-    return `<div class="section-head"><h2>${sel.mo||''}${sel.d?`月${sel.d}日`:''} · 周${sel.wd||''}</h2><span class="count">实际 ${items.length} 场活动</span></div><div class="activity-list">${items.length?items.map((a,i)=>activityCard(a,{meta:[parseDate(a.event_date)?.label,metaOf(a)].filter(Boolean).join(' · '),booking:true,image:[IMG.mountain,IMG.ferrata,IMG.hikers][i%3]})).join(''):`<div class="hp-empty">暂无符合条件的活动<br><small>换个日期或调整筛选看看</small></div>`}</div>`;
+    return `<div class="section-head"><h2>${sel.mo||''}${sel.d?`月${sel.d}日`:''} · 周${sel.wd||''}</h2><span class="count">实际 ${items.length} 场活动</span></div><div class="activity-list">${items.length?items.map((a,i)=>activityCard(a,{meta:[parseDate(a.event_date)?.label,metaOf(a)].filter(Boolean).join(' · '),booking:true,booking:true})).join(''):`<div class="hp-empty">暂无符合条件的活动<br><small>换个日期或调整筛选看看</small></div>`}</div>`;
   }
 
   /* ── 渲染 ─────────────────────────────────────────────────────────────── */
   const views={A,B,E,F,G};
   function markPhotos(){
-    document.querySelectorAll('#homePreviewRoot .photo img').forEach(im=>{
+    document.querySelectorAll('#homePreviewRoot .photo img, #homeTplLive .photo img').forEach(im=>{
       const mark=()=>im.parentElement.classList.toggle('loaded',im.complete&&im.naturalWidth>0);
       im.addEventListener('load',mark);im.addEventListener('error',mark);mark();
     });
@@ -177,7 +181,7 @@
   function ensureDom(){
     if(!$('#homePreviewRoot')){
       const host=$('#whome')||document.querySelector('.web-content');
-      const root=document.createElement('div');root.id='homePreviewRoot';host.prepend(root);
+      const root=document.createElement('div');root.id='homePreviewRoot';root.className='ht-root';host.prepend(root);
     }
     if(!$('#homePreviewBar')){
       const bar=document.createElement('div');bar.id='homePreviewBar';
@@ -208,7 +212,7 @@
       document.body.classList.toggle('hp-home',id==='whome');
       return;
     }
-    const btn=e.target.closest('#homePreviewRoot [data-action]');
+    const btn=e.target.closest('#homePreviewRoot [data-action], #homeTplLive [data-action]');
     if(!btn)return;
     const {action:act,value}=btn.dataset;
     if(act==='detail'&&value&&window.openAct){window.openAct(Number(value));return;}
@@ -230,22 +234,39 @@
   });
 
   /* ── 数据 ─────────────────────────────────────────────────────────────── */
+  async function loadData(){
+    const base=`/api/public/clubs/${clubId}`;
+    const [acts,cats]=await Promise.all([
+      window.api(`${base}/activities`,{cache:'no-store'}),
+      window.api(`${base}/activity-categories`,{cache:'no-store'}).catch(()=>[])
+    ]);
+    let teams=[];
+    try{teams=await window.api(`${base}/group-buys/teams?status=OPEN&limit=8`,{cache:'no-store'});}catch(e){teams=[];}
+    state.acts=Array.isArray(acts)?acts:[];
+    state.cats=Array.isArray(cats)?cats:[];
+    state.teams=Array.isArray(teams)?teams:[];
+    state.ready=true;
+  }
+  function mountLive(){
+    const home=$('#whome');if(!home)return;
+    let host=$('#homeTplLive');
+    if(!host){host=document.createElement('div');host.id='homeTplLive';host.className='ht-root';home.prepend(host);}
+    host.innerHTML=state.ready?views[active]():`<div class="phone variant-${active} ht-live-body"><div class="screen-content"><div class="hp-empty">${state.error?esc(state.error):'正在读取俱乐部活动…'}</div></div></div>`;
+    markPhotos();
+    document.body.classList.add('ht-live');
+  }
   async function load(){
-    ensureDom();render();
+    if(PREVIEW){ensureDom();render();try{await loadData();}catch(e){state.error=e.message||'活动数据加载失败';}render();return;}
+    /* 正式首页模板态：先读俱乐部配置；immersive（默认）或读不到 → 什么都不做，正式首页保持原样 */
     try{
-      const base=`/api/public/clubs/${clubId}`;
-      const [acts,cats]=await Promise.all([
-        window.api(`${base}/activities`,{cache:'no-store'}),
-        window.api(`${base}/activity-categories`,{cache:'no-store'}).catch(()=>[])
-      ]);
-      let teams=[];
-      try{teams=await window.api(`${base}/group-buys/teams?status=OPEN&limit=8`,{cache:'no-store'});}catch(e){teams=[];}
-      state.acts=Array.isArray(acts)?acts:[];
-      state.cats=Array.isArray(cats)?cats:[];
-      state.teams=Array.isArray(teams)?teams:[];
-      state.ready=true;
-    }catch(e){state.error=e.message||'活动数据加载失败';}
-    render();
+      const club=await window.api(`/api/public/clubs/${clubId}`,{cache:'no-store'});
+      state.club=club&&typeof club==='object'?club:{};
+      const raw=String(state.club.homeTemplate||state.club.home_template||'immersive').trim().toUpperCase();
+      if(!VARIANTS[raw])return;
+      active=raw;
+      try{await loadData();}catch(e){state.error=e.message||'活动数据加载失败';}
+      mountLive();
+    }catch(e){/* 配置读取失败：保持默认首页 */}
   }
 
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',load);else load();

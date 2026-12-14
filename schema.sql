@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS clubs (
   contact_email TEXT NOT NULL DEFAULT '', -- 2026-11-03 官网申请必填邮箱：接收账户密码与使用说明
   biz_section_json TEXT,
   home_banners_json TEXT,
+  home_template TEXT NOT NULL DEFAULT 'immersive', -- 2026-12-14 C 端首页模板：immersive=默认全屏，A/B/E/F/G=五款可选
   membership_purchase_enabled INTEGER NOT NULL DEFAULT 0, -- 2026-10-26 是否开通「购买会员」（0 关 / 1 开）
   referral_coupon_benefit_id INTEGER NOT NULL DEFAULT 0,  -- 2026-10-26 拉新：注册/邀请成功自动发放的活动券（0=未设定）
   insurance_coverage_wan REAL NOT NULL DEFAULT 0,  -- 2026-11-05 活动团期「保障」提示：专业户外运动保险保额（单位：万），俱乐部后台可配置（0=未配置）

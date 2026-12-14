@@ -5976,6 +5976,8 @@ def public_club(club_id:int):
     # 图片同样在这里换成公开代理地址。
     out.pop('home_banners_json',None)
     out['home_banners']=club_home.public_json(club_id,x)
+    # 首页模板：immersive=默认全屏（存量俱乐部一律回落它，老客户无感）；A/B/E/F/G=五款可选。
+    out['homeTemplate']=str(x.get('home_template') or 'immersive')
     # 演示环境走的是 dict(x) 全量下发，内部列要显式摘掉（生产走白名单，天然不含）
     out.pop('c_profile_json',None)
     out['biz_section']=club_biz.public_json(club_id,x)
@@ -6066,6 +6068,25 @@ def update_club_home_banners(club_id:int,payload:dict=Body(...)):
     with conn() as c:
         c.execute('UPDATE clubs SET home_banners_json=? WHERE id=?',(club_home.dumps(cfg),club_id))
     return cfg
+
+# ── C 端首页模板自选（2026-12-14）────────────────────────────────────────
+# immersive=默认全屏沉浸式（现有首页，存量俱乐部默认值）；A/B/E/F/G=五款可选模板。
+# C 端经 public_club 的 homeTemplate 字段读取；切换立即生效，不影响活动/报名/支付。
+_HOME_TEMPLATES=('immersive','A','B','E','F','G')
+
+@app.get('/api/club/{club_id}/home-template')
+def get_club_home_template(club_id:int):
+    x=club_or_404(club_id)
+    return {'homeTemplate':str(x.get('home_template') or 'immersive'),'templates':list(_HOME_TEMPLATES)}
+
+@app.patch('/api/club/{club_id}/home-template')
+def update_club_home_template(club_id:int,payload:dict=Body(...)):
+    club_or_404(club_id)
+    t=str(payload.get('template') or '').strip()
+    if t not in _HOME_TEMPLATES:raise HTTPException(400,'未知的首页模板')
+    with conn() as c:
+        c.execute('UPDATE clubs SET home_template=? WHERE id=?',(t,club_id))
+    return {'homeTemplate':t}
 
 @app.get('/api/public/clubs/{club_id}/home-media/{asset_path:path}')
 def public_club_home_media(club_id:int,asset_path:str):
