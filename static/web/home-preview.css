@@ -210,3 +210,18 @@ body.hp-home #homeFeed{display:none}
   .ht-root .hero-b .hero-copy h2{font-size:35px}
   .ht-root .hero-b .hero-copy h2 span{font-size:30px}
 }
+
+/* ── Hero 活动轮播（2026-12-14）：大图直接吃后台活动，每帧=一个活动封面+标题 ── */
+.ht-root .hero-slide{position:absolute;inset:0;display:block;opacity:0;transition:opacity .6s ease;pointer-events:none}
+.ht-root .hero-slide.active{opacity:1;pointer-events:auto}
+.ht-root button.hero-slide{padding:0;margin:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.ht-root .hero-carousel .hero-copy{right:80px}
+.ht-root .hero-carousel .hero-copy p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ht-root .hero-carousel .hero-copy h2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ht-root .hero-e .hero-carousel .hero-copy,.ht-root .hero-carousel.hero-e .hero-copy{right:17px}
+.ht-root .hero-dots{position:absolute;left:0;right:0;bottom:7px;display:flex;justify-content:center;gap:5px;z-index:3;pointer-events:none}
+.ht-root .hero-dots i{width:5px;height:5px;border-radius:50%;background:#fff;opacity:.45}
+.ht-root .hero-dots i.on{opacity:1}
+.ht-root .magazine-title{pointer-events:none;z-index:2}
+.ht-root .team-hero-media{position:relative;min-width:0}
+.ht-root .team-hero-media .hero-slide .photo{height:201px}

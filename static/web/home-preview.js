@@ -55,6 +55,49 @@
   function photo(src,extra='',alt=''){
     return `<span class="photo${extra?' '+extra:''}${src?'':' is-empty'}"><span class="photo-fallback">原图待导入</span>${src?`<img src="${esc(src)}" alt="${esc(alt)}" loading="eager">`:''}</span>`;
   }
+  /* ── Hero 活动轮播（2026-12-14）：大图直接吃后台真实活动——
+     每帧=一个活动（封面+标题+meta），4s 淡切，点击进该活动详情；
+     无活动时回退原设计稿文案（不造假数据）。 ── */
+  function heroSlideList(n=4){
+    const fb=[IMG.mountain,IMG.ferrata,IMG.hikers];
+    return state.acts.slice(0,n).map((a,i)=>({
+      id:a.id,cover:a.cover||fb[i%fb.length],
+      title:String(a.title||''),meta:metaOf(a)||priceOf(a)
+    }));
+  }
+  function heroSlideHtml(s,i,kind){
+    const tag=kind==='B'?`<span class="hero-tag">CHALLENGE 0${i+1}</span>`:(kind==='A'?'<span class="hero-tag">本周精选</span>':'');
+    const cta=kind==='E'?'':action(kind==='B'?'立即探索  ›':'去看看  ›','detail',s.id,'hero-cta');
+    const inner=`${photo(s.cover,'hero-photo')}${tag}<div class="hero-shade"></div><div class="hero-copy"><h2>${esc(s.title)}</h2><p>${esc(s.meta)}</p></div>${cta}`;
+    return kind==='E'
+      ?`<button type="button" class="hero-slide${i===0?' active':''}" data-action="detail" data-value="${esc(s.id)}">${inner}</button>`
+      :`<div class="hero-slide${i===0?' active':''}">${inner}</div>`;
+  }
+  function heroCarousel(kind,slidesHtml,count){
+    return `<section class="hero hero-${kind.toLowerCase()} hero-carousel">${slidesHtml}${count>1?`<span class="hero-dots">${Array.from({length:count},(_,i)=>`<i${i===0?' class="on"':''}></i>`).join('')}</span>`:''}</section>`;
+  }
+  function heroFallbackHtml(kind){
+    if(kind==='A')return `${photo(IMG.mountain,'hero-photo')}<div class="hero-shade"></div><span class="hero-tag">本周精选</span><div class="hero-copy"><h2>向山而行</h2><p>川西轻徒步 · 小团出发</p></div>${action('去看看  ›','all','','hero-cta')}`;
+    if(kind==='B')return `${photo(IMG.ferrata,'hero-photo')}<div class="hero-shade"></div><span class="hero-tag">CHALLENGE 01</span><div class="hero-copy"><h2>突破<span>你的边界</span></h2><p>飞拉达 · 岩壁挑战</p></div>${action('立即探索  ›','all','','hero-cta')}`;
+    return `${photo(IMG.hikers,'hero-photo')}<div class="hero-shade"></div><div class="hero-copy"><h2>去远一点的地方。</h2><p>12月 · 山野周末企划</p></div>`;
+  }
+  function initHeroCarousels(scope){
+    (scope||document).querySelectorAll('.hero-carousel').forEach(box=>{
+      const slides=box.querySelectorAll('.hero-slide');
+      if(slides.length<2)return;
+      const dots=box.querySelectorAll('.hero-dots i');
+      let cur=0;
+      const t=setInterval(()=>{
+        if(!box.isConnected){clearInterval(t);return;}
+        if(document.hidden)return;
+        slides[cur].classList.remove('active');
+        if(dots[cur])dots[cur].classList.remove('on');
+        cur=(cur+1)%slides.length;
+        slides[cur].classList.add('active');
+        if(dots[cur])dots[cur].classList.add('on');
+      },4000);
+    });
+  }
   function action(label,act,value='',cls=''){return `<button type="button" class="${cls}" data-action="${act}" data-value="${esc(value)}">${esc(label)}</button>`;}
   function pill(label,act='category',value=label,cls=''){return action(label,act,value,`pill ${cls}`);}
   function nav(labels=['首页','活动','发现','我的']){
@@ -72,22 +115,34 @@
 
   /* ── 五款模板 ─────────────────────────────────────────────────────────── */
   function A(){
-    const acts=pickActs(2),hero=state.acts[0];
-    const heroCta=hero?action('去看看  ›','detail',hero.id,'hero-cta'):action('去看看  ›','all','','hero-cta');
+    const acts=pickActs(2);
+    const slides=heroSlideList(4);
+    const hero=slides.length
+      ?heroCarousel('A',slides.map((s,i)=>heroSlideHtml(s,i,'A')).join(''),slides.length)
+      :`<section class="hero hero-a">${heroFallbackHtml('A')}</section>`;
     const cards=acts.length?acts.map(a=>activityCard(a,{meta:metaOf(a)})).join(''):'<div class="hp-empty">暂无可展示活动</div>';
-    return shell('A',`<header class="a-header">${action(cityLabel(),'all','','city')}<h1>今天，去山里。</h1><p>把周末交给自然</p></header><section class="hero hero-a">${photo((state.acts[0]&&state.acts[0].cover)||IMG.mountain,'hero-photo')}<div class="hero-shade"></div><span class="hero-tag">本周精选</span><div class="hero-copy"><h2>向山而行</h2><p>川西轻徒步 · 小团出发</p></div>${heroCta}</section><section class="a-categories">${heading('探索户外','全部  ›')}<div class="category-tiles">${['徒步','登山','露营','攀岩'].map((x,i)=>`<button type="button" data-action="category" data-value="${esc(x)}"><span>0${i+1}</span><b>${esc(x)}</b></button>`).join('')}</div></section><section class="a-list">${heading('周末出发','更多  ›')}<div class="activity-list">${cards}</div></section>`);
+    return shell('A',`<header class="a-header">${action(cityLabel(),'all','','city')}<h1>今天，去山里。</h1><p>把周末交给自然</p></header>${hero}<section class="a-categories">${heading('探索户外','全部  ›')}<div class="category-tiles">${['徒步','登山','露营','攀岩'].map((x,i)=>`<button type="button" data-action="category" data-value="${esc(x)}"><span>0${i+1}</span><b>${esc(x)}</b></button>`).join('')}</div></section><section class="a-list">${heading('周末出发','更多  ›')}<div class="activity-list">${cards}</div></section>`);
   }
   function B(){
-    const acts=pickActs(2),hero=state.acts[0];
-    const heroCta=hero?action('立即探索  ›','detail',hero.id,'hero-cta'):action('立即探索  ›','all','','hero-cta');
+    const acts=pickActs(2);
+    const slides=heroSlideList(4);
+    const hero=slides.length
+      ?heroCarousel('B',slides.map((s,i)=>heroSlideHtml(s,i,'B')).join(''),slides.length)
+      :`<section class="hero hero-b">${heroFallbackHtml('B')}</section>`;
     const cards=acts.length?acts.map(a=>activityCard(a,{meta:metaOf(a)})).join(''):'<div class="hp-empty">暂无可展示活动</div>';
-    return shell('B',`<header class="b-header"><div class="split"><h1 class="latin">GO OUTSIDE.</h1>${action(cityLabel(),'all','','city')}</div><p>不止于日常</p></header><section class="hero hero-b">${photo((state.acts[0]&&state.acts[0].cover)||IMG.ferrata,'hero-photo')}<div class="hero-shade"></div><span class="hero-tag">CHALLENGE 01</span><div class="hero-copy"><h2>突破<span>你的边界</span></h2><p>飞拉达 · 岩壁挑战</p></div>${heroCta}</section><section class="b-categories">${heading('你的下一场挑战')}<div class="pills">${['徒步','攀岩','飞拉达','越野'].map((x,i)=>pill(x,'category',x,i===2?'selected':'')).join('')}</div></section><section class="b-list">${heading('热门活动','查看全部  ›')}<div class="activity-list">${cards}</div></section>`,['首页','活动','发现','我的']);
+    return shell('B',`<header class="b-header"><div class="split"><h1 class="latin">GO OUTSIDE.</h1>${action(cityLabel(),'all','','city')}</div><p>不止于日常</p></header>${hero}<section class="b-categories">${heading('你的下一场挑战')}<div class="pills">${['徒步','攀岩','飞拉达','越野'].map((x,i)=>pill(x,'category',x,i===2?'selected':'')).join('')}</div></section><section class="b-list">${heading('热门活动','查看全部  ›')}<div class="activity-list">${cards}</div></section>`,['首页','活动','发现','我的']);
   }
   function E(){
     const acts=pickActs(2),hero=state.acts[0];
     const imgs=[IMG.mountain,IMG.ferrata];
     const cards=acts.length?acts.map((a,i)=>`<button type="button" class="editorial-card" data-action="detail" data-value="${a.id}">${photo(a.cover||imgs[i%imgs.length])}<h3>${esc(a.title)}</h3><p>${esc(metaOf(a,' / '))}</p><strong>${esc(priceOf(a))}</strong></button>`).join(''):'<div class="hp-empty">暂无可展示活动</div>';
-    return shell('E',`<header class="e-header"><div class="split"><h1 class="latin">FIELD NOTES</h1><b class="edition latin">VOL. 01</b></div><p>山野之间 / 户外生活志</p></header><button type="button" class="hero hero-e" data-action="${hero?'detail':'all'}" data-value="${hero?hero.id:''}">${photo((state.acts[0]&&state.acts[0].cover)||IMG.hikers,'hero-photo')}<div class="hero-shade"></div><div class="magazine-title latin">WILD<span>WEEKEND</span></div><div class="hero-copy"><h2>去远一点的地方。</h2><p>12月 · 山野周末企划</p></div></button><div class="editorial-label">本期精选 / 01—02</div><div class="editorial-grid">${cards}</div>`);
+    const slides=heroSlideList(4);
+    /* 轮播态：WILD WEEKEND 杂志字固定压在轮播帧之上（CSS pointer-events:none）；
+       无活动回退设计稿文案（杂志字在 button 内）。 */
+    const heroHtml=slides.length
+      ?heroCarousel('E',`<div class="magazine-title latin">WILD<span>WEEKEND</span></div>`+slides.map((s,i)=>heroSlideHtml(s,i,'E')).join(''),slides.length)
+      :`<button type="button" class="hero hero-e" data-action="${hero?'detail':'all'}" data-value="${hero?hero.id:''}">${heroFallbackHtml('E')}<div class="magazine-title latin">WILD<span>WEEKEND</span></div></button>`;
+    return shell('E',`<header class="e-header"><div class="split"><h1 class="latin">FIELD NOTES</h1><b class="edition latin">VOL. 01</b></div><p>山野之间 / 户外生活志</p></header>${heroHtml}<div class="editorial-label">本期精选 / 01—02</div><div class="editorial-grid">${cards}</div>`);
   }
   function F(){
     const teams=state.teams.slice(0,2),imgs=[IMG.mountain,IMG.ferrata];
@@ -95,7 +150,12 @@
       const meta=[t.requiredPeople?`${t.requiredPeople} 人成团`:'',t.remaining?`剩余 ${t.remaining} 位`:''].filter(Boolean).join(' · ');
       return `<article class="team-card"><div class="team-top">${photo(imgs[i%imgs.length])}<div><h3>${esc(t.campaignTitle||'组队')}</h3><p>${esc(meta)}</p><strong>${t.price?esc(money(t.price)+' / 人'):'价格待定'}</strong></div></div><div class="team-bottom"><div class="avatar-stack" aria-hidden="true"><i></i><i></i><i></i></div><span>已有 ${Number(t.memberCount||0)} 人加入</span>${action('加入队伍','detail',t.activityId,'join-button')}</div></article>`;
     }).join(''):'<div class="hp-empty">暂无正在组队的队伍</div>';
-    return shell('F',`<header class="f-header"><div class="split"><h1>一起去野</h1>${pill('＋ 发起','all','','create-button')}</div><p>找到同频的户外伙伴</p></header><section class="team-hero"><div class="team-hero-copy"><h2>周末，<br>约个山友。</h2><p>户外不必一个人</p>${pill('找搭子  ›','all','','team-cta')}</div>${photo(IMG.hikers)}</section><div class="pills f-filters">${['推荐','附近','新手友好','女生同行'].map((x,i)=>pill(x,'team-filter',x,i===0?'selected':'')).join('')}</div><section class="f-list">${heading('正在组队','全部 ›')}${cards}</section>`,['首页','组队','消息','我的']);
+    /* 右侧图换真实活动封面轮播（点击进对应活动详情）；无活动回退设计稿图 */
+    const fActs=state.acts.slice(0,4),fImgs=[IMG.mountain,IMG.ferrata,IMG.hikers];
+    const fMedia=fActs.length
+      ?`<div class="team-hero-media">${fActs.map((a,i)=>`<button type="button" class="hero-slide${i===0?' active':''}" data-action="detail" data-value="${esc(a.id)}">${photo(a.cover||fImgs[i%fImgs.length])}</button>`).join('')}</div>`
+      :photo(IMG.hikers);
+    return shell('F',`<header class="f-header"><div class="split"><h1>一起去野</h1>${pill('＋ 发起','all','','create-button')}</div><p>找到同频的户外伙伴</p></header><section class="team-hero"><div class="team-hero-copy"><h2>周末，<br>约个山友。</h2><p>户外不必一个人</p>${pill('找搭子  ›','all','','team-cta')}</div>${fMedia}</section><div class="pills f-filters">${['推荐','附近','新手友好','女生同行'].map((x,i)=>pill(x,'team-filter',x,i===0?'selected':'')).join('')}</div><section class="f-list">${heading('正在组队','全部 ›')}${cards}</section>`,['首页','组队','消息','我的']);
   }
   function G(){
     return shell('G',`<header class="g-header split"><h1>活动</h1>${action(cityLabel(),'all','','city')}</header><label class="search"><span aria-hidden="true">⌕</span><input type="search" id="g-search" placeholder="搜索活动或目的地" value="${esc(g.query)}" aria-label="搜索活动或目的地"></label><section class="date-section"><h2>选择出发日期</h2><div class="date-row">${gDateRow()}</div></section><div class="g-filters">${gFilters()}</div><section class="g-list" id="g-results">${gResults()}</section>`,['活动','订单','收藏','我的']);
@@ -161,7 +221,8 @@
   const views={A,B,E,F,G};
   function markPhotos(){
     document.querySelectorAll('#homePreviewRoot .photo img, #homeTplLive .photo img').forEach(im=>{
-      const mark=()=>im.parentElement.classList.toggle('loaded',im.complete&&im.naturalWidth>0);
+      const mark=()=>{if(!im.parentElement)return;/* 重绘后旧图回调：父节点已不在文档，跳过 */
+        im.parentElement.classList.toggle('loaded',im.complete&&im.naturalWidth>0);};
       im.addEventListener('load',mark);im.addEventListener('error',mark);mark();
     });
   }
@@ -169,6 +230,7 @@
     const root=$('#homePreviewRoot');if(!root)return;
     root.innerHTML=state.ready?`<div class="hp-stage">${views[active]()}</div>`:`<div class="hp-stage"><div class="phone variant-${active}"><div class="screen-content"><div class="hp-empty">${state.error?esc(state.error):'正在读取俱乐部活动…'}</div></div></div></div>`;
     markPhotos();
+    initHeroCarousels(root);
     document.querySelectorAll('#homePreviewBar button[data-variant]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.variant===active)));
   }
   function setVariant(v){
@@ -253,6 +315,7 @@
     if(!host){host=document.createElement('div');host.id='homeTplLive';host.className='ht-root';home.prepend(host);}
     host.innerHTML=state.ready?views[active]():`<div class="phone variant-${active} ht-live-body"><div class="screen-content"><div class="hp-empty">${state.error?esc(state.error):'正在读取俱乐部活动…'}</div></div></div>`;
     markPhotos();
+    initHeroCarousels(host);
     document.body.classList.add('ht-live');
   }
   async function load(){
