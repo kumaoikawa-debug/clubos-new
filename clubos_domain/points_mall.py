@@ -144,10 +144,49 @@ class PointsMallEngine:
         c.execute('DELETE FROM points_mall_items WHERE id=? AND club_id=?', (int(item_id), club_id))
 
     # ── C 端：兑换 ────────────────────────────────────────────────────────
+    def precheck(self, c, *, club_id: int | None, item_id: int, user_id: int,
+                 ship_name=None, ship_phone=None, ship_address=None,
+                 pickup=None) -> dict[str, Any]:
+        """建支付单前的只读校验：商品/库存/限购/领取方式/地址/积分余额。不产生任何写入。"""
+        it = c.execute('SELECT * FROM points_mall_items WHERE id=? AND club_id=? AND status="active"',
+                       (int(item_id), int(club_id or 0))).fetchone()
+        if not it:
+            raise LookupError('兑换商品不存在或已下架')
+        it = dict(it)
+        if it['stock'] is not None and int(it['stock']) <= 0:
+            raise OverflowError('该兑换商品已被兑完')
+        if it.get('per_user_limit'):
+            n = c.execute('SELECT COUNT(*) FROM points_mall_redemptions WHERE item_id=? AND user_id=? AND club_id=?',
+                          (it['id'], int(user_id), int(club_id or 0))).fetchone()[0]
+            if n >= int(it['per_user_limit']):
+                raise ValueError(f'该商品每人限购 {int(it["per_user_limit"])} 件，你已兑换 {int(n)} 件')
+        if it['item_type'] == 'goods':
+            mail_ok = bool(int(it.get('pickup_mail') or 0))
+            self_ok = bool(int(it.get('pickup_self') or 0))
+            sn, sp, sa = str(ship_name or '').strip(), str(ship_phone or '').strip(), str(ship_address or '').strip()
+            p = str(pickup or '').strip().lower()
+            if p == 'mail' and (not mail_ok or not (sn and sp and sa)):
+                raise ValueError('邮寄兑换请先填写收货人、联系电话与收货地址')
+            if p == 'self' and not self_ok:
+                raise ValueError('该商品不支持上门自取，请选择邮寄')
+            if p not in ('mail', 'self'):
+                raise ValueError('请选择领取方式')
+        bal = c.execute('SELECT club_points_balance FROM club_members WHERE club_id=? AND user_id=?',
+                        (int(club_id or 0), int(user_id))).fetchone()
+        if not bal or int(bal[0]) < int(it['points_cost'] or 0):
+            raise ValueError('活动积分余额不足')
+        return {'points': int(it['points_cost'] or 0), 'extra_price': float(it.get('extra_price') or 0),
+                'item': it}
+
     def redeem(self, c, *, club_id: int, item_id: int, user_id: int,
                ship_name: str | None = None, ship_phone: str | None = None,
                ship_address: str | None = None,
-               pickup: str | None = None) -> dict[str, Any]:
+               pickup: str | None = None,
+               skip_points: bool = False,
+               checkout_id: str | None = None) -> dict[str, Any]:
+        """兑换实物/服务/券。skip_points=True 时不再扣积分——用于「积分已随支付单冻结」的
+        额外付费路径：支付成功回调里 consume_holds 后调用本方法，只发码/扣库存/落兑换记录。
+        """
         it = c.execute('SELECT * FROM points_mall_items WHERE id=? AND club_id=? AND status="active"',
                        (int(item_id), club_id)).fetchone()
         if not it:
@@ -194,17 +233,18 @@ class PointsMallEngine:
                 else:
                     raise ValueError('该商品仅支持邮寄，请填写收货人、联系电话与收货地址')
         points = int(it['points_cost'] or 0)
-        # #892：余额校验下沉进条件 UPDATE 并检查 rowcount，避免并发「先读后写」
-        # 两个请求同时读到足够余额、各扣一次把余额扣成负数。
-        cur = c.execute('UPDATE club_members SET club_points_balance=club_points_balance-? '
-                        'WHERE club_id=? AND user_id=? AND club_points_balance>=?',
-                        (points, club_id, user_id, points))
-        if cur.rowcount != 1:
-            raise ValueError('活动积分不足或并发冲突，请重试')
-        c.execute('''INSERT INTO club_point_ledger(club_id,user_id,type,amount,source_type,source_id,note)
-                     VALUES(?,?,?,?,?,?,?)''',
-                  (club_id, user_id, 'mall_redeem', -points, 'points_mall_item', str(it['id']),
-                   f"积分商城兑换「{it['title']}」"))
+        if not skip_points:
+            # #892：余额校验下沉进条件 UPDATE 并检查 rowcount，避免并发「先读后写」
+            # 两个请求同时读到足够余额、各扣一次把余额扣成负数。
+            cur = c.execute('UPDATE club_members SET club_points_balance=club_points_balance-? '
+                            'WHERE club_id=? AND user_id=? AND club_points_balance>=?',
+                            (points, club_id, user_id, points))
+            if cur.rowcount != 1:
+                raise ValueError('活动积分不足或并发冲突，请重试')
+            c.execute('''INSERT INTO club_point_ledger(club_id,user_id,type,amount,source_type,source_id,note)
+                         VALUES(?,?,?,?,?,?,?)''',
+                      (club_id, user_id, 'mall_redeem', -points, 'points_mall_item', str(it['id']),
+                       f"积分商城兑换「{it['title']}」"))
         code = None
         coupon = None
         if it['item_type'] == 'coupon' and it['ref_id'] and self.benefits is not None:
@@ -220,10 +260,10 @@ class PointsMallEngine:
                             'WHERE id=? AND club_id=? AND stock>0', (it['id'], club_id))
             if cur.rowcount != 1:
                 raise OverflowError('该兑换商品已被兑完')
-        c.execute('''INSERT INTO points_mall_redemptions(club_id,item_id,item_title,item_type,user_id,points_spent,code,status,ship_name,ship_phone,ship_address,pickup,extra_price)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+        c.execute('''INSERT INTO points_mall_redemptions(club_id,item_id,item_title,item_type,user_id,points_spent,code,status,ship_name,ship_phone,ship_address,pickup,extra_price,checkout_id)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                   (club_id, it['id'], it['title'], it['item_type'], user_id, points, code, 'issued', sn, sp, sa,
-                   pickup, float(it.get('extra_price') or 0)))
+                   pickup, float(it.get('extra_price') or 0), checkout_id))
         rid = int(c.execute('SELECT last_insert_rowid()').fetchone()[0])
         return {'redemptionId': rid, 'title': it['title'], 'itemType': it['item_type'],
                 'pointsSpent': points, 'code': code, 'coupon': coupon,

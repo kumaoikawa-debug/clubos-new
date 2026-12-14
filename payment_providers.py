@@ -351,7 +351,9 @@ class PaymentAccountService:
         return dict(r) if r else None
 
     def resolve_for_checkout(self, c, checkout: dict[str, Any]) -> dict[str, Any]:
-        if checkout.get("kind") == "activity":
+        # 2026-12-14 额外付费支付：活动积分商城(mall_club)的额外现金进俱乐部账户，
+        # 装备积分商城(mall_gear)与活动报名/装备销售的现金进总平台账户。
+        if checkout.get("kind") in ("activity", "mall_club"):
             account = self.get_scope_account(c, scope_type="club", scope_id=int(checkout.get("club_id") or 0))
             if not account:
                 raise ValueError("该俱乐部尚未配置活动收款账户")

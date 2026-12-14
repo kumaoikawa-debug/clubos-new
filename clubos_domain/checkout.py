@@ -61,7 +61,10 @@ class CheckoutEngine:
     """
     def __init__(self, points_engine, wallet_snapshot, setting_getter, activity_points_policy,
                  membership_engine=None, benefit_engine=None, participant_service=None, inventory_engine=None, ai_credit_engine=None,
-                 gear_points_policy=None, commission_rate=None):
+                 gear_points_policy=None, commission_rate=None, points_mall_engine=None, gear_mall_engine=None):
+        # 2026-12-14 额外付费支付：两个商城引擎用于建单预检与支付成功后的发码
+        self.points_mall = points_mall_engine
+        self.gear_mall = gear_mall_engine
         self.points = points_engine
         self.wallet_snapshot = wallet_snapshot
         self.setting = setting_getter
@@ -316,7 +319,55 @@ class CheckoutEngine:
         quote.platform_funding_cost=float(quote.platform_funding_cost)+float(benefit_quote['platformSubsidy'])
         return intent_id,quote,payload,benefit_quote
 
+    def create_mall_intent(self, c, *, kind: str, item: dict, user_id: int, club_id: int | None,
+                           ship_name=None, ship_phone=None, ship_address=None, pickup=None) -> tuple[str, float]:
+        """为「积分 + 额外现金」兑换建支付结算单。
+
+        kind: 'mall_club'(活动积分商城→俱乐部收款) / 'mall_gear'(装备积分商城→平台收款)。
+        积分在建单时冻结（hold_points），支付成功 confirm 时 consume_holds + 发码；取消/过期释放。
+        返回 (intent_id, cash_amount)。cash_amount 就是商品的额外价格。
+        校验（库存/限购/地址/积分）复用商城引擎的 _precheck，避免与直接兑换分叉。
+        """
+        if kind not in ('mall_club', 'mall_gear'):
+            raise ValueError('unknown mall checkout kind')
+        engine = self.points_mall if kind == 'mall_club' else self.gear_mall
+        if engine is None:
+            raise ValueError('商城兑换引擎不可用')
+        club_id = int(club_id or 0)
+        # 用引擎的统一预检；extra_price<=0 不属于本路径（前端直接走原 redeem）
+        pre = engine.precheck(c, item_id=int(item['id']), user_id=int(user_id),
+                              club_id=club_id if kind == 'mall_club' else None,
+                              ship_name=ship_name, ship_phone=ship_phone,
+                              ship_address=ship_address, pickup=pickup)
+        extra = float(pre.get('extra_price') or 0)
+        if extra <= 0:
+            raise ValueError('该商品无需额外付费，请直接兑换')
+        points = int(pre['points'])
+        intent_id = self._new_id()
+        payload = {'mallKind': kind, 'itemId': int(item['id']), 'clubId': club_id,
+                   'shipName': ship_name, 'shipPhone': ship_phone, 'shipAddress': ship_address,
+                   'pickup': pickup, 'pointsCost': points, 'extraPrice': extra,
+                   'itemTitle': str(item.get('title') or '')}
+        c.execute("""INSERT INTO checkout_intents(
+          id,kind,user_id,club_id,status,original_amount,cash_amount,club_points_reserved,
+          gear_points_reserved,payload_json)
+          VALUES(?,?,?,?,?,?,?,?,?,?)""",
+          (intent_id, kind, int(user_id), club_id if kind == 'mall_club' else None,
+           'pending_payment', extra, extra,
+           points if kind == 'mall_club' else 0,
+           points if kind == 'mall_gear' else 0,
+           json.dumps(payload, ensure_ascii=False)))
+        # 冻结积分：活动积分商城冻结 club_points，装备积分商城冻结 gear_points
+        self.points.hold_points(c, intent_id=intent_id, user_id=int(user_id),
+                                club_id=club_id if kind == 'mall_club' else None,
+                                club_points=points if kind == 'mall_club' else 0,
+                                gear_points=points if kind == 'mall_gear' else 0)
+        return intent_id, extra
+
     def expire_gear(self,c):
+        # 额外付费商城结算单同样惰性过期（30 分钟未支付），释放冻结积分
+        for r in c.execute("SELECT id FROM checkout_intents WHERE kind IN ('gear','mall_club','mall_gear') AND status='pending_payment' AND created_at<datetime('now','-30 minutes') AND payment_status NOT IN ('succeeded','processing')").fetchall():
+            self.cancel_intent(c,intent_id=r['id'],reason='expired')
         for r in c.execute("SELECT id FROM checkout_intents WHERE kind='gear' AND status='pending_payment' AND created_at<datetime('now','-30 minutes') AND payment_status NOT IN ('succeeded','processing')").fetchall():
             self.cancel_intent(c,intent_id=r['id'],reason='expired')
 
@@ -354,6 +405,8 @@ class CheckoutEngine:
             result=self._finalize_activity(c,intent,payload,commerce_order_id)
         elif intent['kind']=='gear':
             result=self._finalize_gear(c,intent,payload,commerce_order_id)
+        elif intent['kind'] in ('mall_club','mall_gear'):
+            result=self._finalize_mall(c,intent,payload,commerce_order_id)
         else:
             raise ValueError('unknown checkout kind')
         c.execute("UPDATE checkout_intents SET status='paid',payment_status='succeeded',paid_at=COALESCE(paid_at,CURRENT_TIMESTAMP), commerce_order_id=COALESCE(?,commerce_order_id), updated_at=CURRENT_TIMESTAMP WHERE id=?",
@@ -557,6 +610,40 @@ class CheckoutEngine:
         c.execute('UPDATE checkout_intents SET result_json=? WHERE id=?',(json.dumps(result,ensure_ascii=False),intent['id']))
         return result
 
+    def _finalize_mall(self,c,intent,payload,commerce_order_id):
+        """额外付费兑换支付成功后履约：积分已在建单时冻结并 consume_holds，
+        这里只发码/扣库存/落兑换记录（skip_points=True），把结果写进 result_json 供轮询收据。
+        """
+        kind = intent['kind']
+        engine = self.points_mall if kind == 'mall_club' else self.gear_mall
+        if engine is None:
+            raise ValueError('商城兑换引擎不可用')
+        # 幂等锚点：同一结算单只可能履约一次（confirm 的 status='paid' 短路 + checkout_id 审计）
+        cid = str(intent['id'])
+        kw = dict(item_id=int(payload['itemId']), user_id=int(intent['user_id']),
+                  ship_name=payload.get('shipName'), ship_phone=payload.get('shipPhone'),
+                  ship_address=payload.get('shipAddress'), pickup=payload.get('pickup'),
+                  skip_points=True, checkout_id=cid)
+        if kind == 'mall_club':
+            kw['club_id'] = int(intent['club_id'] or 0)
+        redeemed = engine.redeem(c, **kw)
+        result = {'ok': True, 'kind': kind, 'checkoutId': cid, **redeemed,
+                  'cashPaid': float(intent['cash_amount']),
+                  'commerceOrderId': commerce_order_id}
+        c.execute('UPDATE checkout_intents SET status=?,result_id=?,result_json=?,payment_status=?,paid_at=COALESCE(paid_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP WHERE id=?',
+                  ('paid', str(redeemed.get('redemptionId') or ''),
+                   json.dumps(result, ensure_ascii=False), 'succeeded', cid))
+        return result
+
     def _result_from_paid(self,c,intent):
-        return {'ok':True,'checkoutId':intent['id'],'kind':intent['kind'],'status':'paid','resultId':intent.get('result_id'),
+        base = {'ok':True,'checkoutId':intent['id'],'kind':intent['kind'],'status':'paid','resultId':intent.get('result_id'),
                 'commerceOrderId':intent.get('commerce_order_id'),'idempotent':True}
+        # 额外付费商城：已支付结算单重复确认时回带同一份收据（含核销码），避免前端拿到空壳
+        if intent['kind'] in ('mall_club','mall_gear') and intent.get('result_json'):
+            try:
+                saved = json.loads(intent['result_json'])
+                if isinstance(saved, dict):
+                    return {**base, **saved}
+            except (ValueError, TypeError):
+                pass
+        return base

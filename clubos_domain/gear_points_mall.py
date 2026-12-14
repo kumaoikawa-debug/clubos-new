@@ -107,10 +107,48 @@ class GearPointsMallEngine:
         c.execute('DELETE FROM gear_mall_items WHERE id=?', (int(item_id),))
 
     # ── C 端：兑换 ────────────────────────────────────────────────────────
+    def precheck(self, c, *, item_id: int, user_id: int, club_id: int | None = None,
+                 ship_name=None, ship_phone=None, ship_address=None,
+                 pickup=None) -> dict[str, Any]:
+        """建支付单前的只读校验：商品/库存/限购/领取方式/地址/积分余额。不产生任何写入。"""
+        it = c.execute('SELECT * FROM gear_mall_items WHERE id=? AND status="active"',
+                       (int(item_id),)).fetchone()
+        if not it:
+            raise LookupError('兑换商品不存在或已下架')
+        it = dict(it)
+        if it['stock'] is not None and int(it['stock']) <= 0:
+            raise OverflowError('该兑换商品已被兑完')
+        if it.get('per_user_limit'):
+            n = c.execute('SELECT COUNT(*) FROM gear_mall_redemptions WHERE item_id=? AND user_id=?',
+                          (it['id'], int(user_id))).fetchone()[0]
+            if n >= int(it['per_user_limit']):
+                raise ValueError(f'该商品每人限购 {int(it["per_user_limit"])} 件，你已兑换 {int(n)} 件')
+        if it['item_type'] == 'goods':
+            mail_ok = bool(int(it.get('pickup_mail') or 0))
+            self_ok = bool(int(it.get('pickup_self') or 0))
+            sn, sp, sa = str(ship_name or '').strip(), str(ship_phone or '').strip(), str(ship_address or '').strip()
+            p = str(pickup or '').strip().lower()
+            if p == 'mail' and (not mail_ok or not (sn and sp and sa)):
+                raise ValueError('邮寄兑换请先填写收货人、联系电话与收货地址')
+            if p == 'self' and not self_ok:
+                raise ValueError('该商品不支持上门自取，请选择邮寄')
+            if p not in ('mail', 'self'):
+                raise ValueError('请选择领取方式')
+        bal = c.execute('SELECT balance FROM gear_point_accounts WHERE user_id=?', (int(user_id),)).fetchone()
+        if not bal or int(bal[0]) < int(it['gear_points_cost'] or 0):
+            raise ValueError('装备积分余额不足')
+        return {'points': int(it['gear_points_cost'] or 0), 'extra_price': float(it.get('extra_price') or 0),
+                'item': it}
+
     def redeem(self, c, *, item_id: int, user_id: int,
                ship_name: str | None = None, ship_phone: str | None = None,
                ship_address: str | None = None,
-               pickup: str | None = None) -> dict[str, Any]:
+               pickup: str | None = None,
+               skip_points: bool = False,
+               checkout_id: str | None = None) -> dict[str, Any]:
+        """兑换实物/服务/券。skip_points=True 时不再扣积分——用于「积分已随支付单冻结」的
+        额外付费路径：支付成功回调里 consume_holds 后调用本方法，只发码/扣库存/落兑换记录。
+        """
         it = c.execute('SELECT * FROM gear_mall_items WHERE id=? AND status="active"',
                        (int(item_id),)).fetchone()
         if not it:
@@ -157,27 +195,28 @@ class GearPointsMallEngine:
                 else:
                     raise ValueError('该商品仅支持邮寄，请填写收货人、联系电话与收货地址')
         points = int(it['gear_points_cost'] or 0)
-        c.execute('INSERT OR IGNORE INTO gear_point_accounts(user_id,balance) VALUES(?,0)', (int(user_id),))
-        # 余额校验下沉进条件 UPDATE：并发下第二个请求 rowcount≠1 直接失败，不会扣成负数。
-        cur = c.execute('UPDATE gear_point_accounts SET balance=balance-? '
-                        'WHERE user_id=? AND balance>=?',
-                        (points, int(user_id), points))
-        if cur.rowcount != 1:
-            raise ValueError('装备积分不足或并发冲突，请重试')
-        c.execute('''INSERT INTO gear_point_ledger(user_id,type,amount,source_type,source_id,note)
-                     VALUES(?,?,?,?,?,?)''',
-                  (int(user_id), 'gear_mall_redeem', -points, 'gear_mall_item', str(it['id']),
-                   f"装备积分商城兑换「{it['title']}」"))
+        if not skip_points:
+            c.execute('INSERT OR IGNORE INTO gear_point_accounts(user_id,balance) VALUES(?,0)', (int(user_id),))
+            # 余额校验下沉进条件 UPDATE：并发下第二个请求 rowcount≠1 直接失败，不会扣成负数。
+            cur = c.execute('UPDATE gear_point_accounts SET balance=balance-? '
+                            'WHERE user_id=? AND balance>=?',
+                            (points, int(user_id), points))
+            if cur.rowcount != 1:
+                raise ValueError('装备积分不足或并发冲突，请重试')
+            c.execute('''INSERT INTO gear_point_ledger(user_id,type,amount,source_type,source_id,note)
+                         VALUES(?,?,?,?,?,?)''',
+                      (int(user_id), 'gear_mall_redeem', -points, 'gear_mall_item', str(it['id']),
+                       f"装备积分商城兑换「{it['title']}」"))
         code = 'GM-' + secrets.token_hex(4).upper()
         if it['stock'] is not None:
             cur = c.execute('UPDATE gear_mall_items SET stock=stock-1,updated_at=CURRENT_TIMESTAMP '
                             'WHERE id=? AND stock>0', (it['id'],))
             if cur.rowcount != 1:
                 raise OverflowError('该兑换商品已被兑完')
-        c.execute('''INSERT INTO gear_mall_redemptions(item_id,item_title,item_type,user_id,points_spent,code,status,ship_name,ship_phone,ship_address,pickup,extra_price)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)''',
+        c.execute('''INSERT INTO gear_mall_redemptions(item_id,item_title,item_type,user_id,points_spent,code,status,ship_name,ship_phone,ship_address,pickup,extra_price,checkout_id)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                   (it['id'], it['title'], it['item_type'], int(user_id), points, code, 'issued', sn, sp, sa,
-                   pickup_m, float(it.get('extra_price') or 0)))
+                   pickup_m, float(it.get('extra_price') or 0), checkout_id))
         rid = int(c.execute('SELECT last_insert_rowid()').fetchone()[0])
         return {'redemptionId': rid, 'title': it['title'], 'itemType': it['item_type'],
                 'typeName': ITEM_TYPE_CN.get(it['item_type'], it['item_type']),

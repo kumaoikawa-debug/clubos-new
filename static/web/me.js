@@ -2054,13 +2054,26 @@ async function meMallConfirmRedeem(){
   const pts=Number(it.gear_points_cost||it.points_cost||0);
   const extra=Number(it.extra_price||0);
   const shipTxt=st.ship?`\n\n收货：${st.ship.consignee} ${st.ship.phone}\n${st.ship.line}`:(st.pickup==='self'?'\n\n到店自取，凭核销码领取':'');
-  if(!(await showConfirm({title:'确认兑换',message:`用 ${pts} 积分${extra>0?` + ¥${extra}`:''} 兑换「${it.title}」？积分一旦兑换不可退回。${shipTxt}`})))return;
+  if(!(await showConfirm({title:'确认兑换',message:`用 ${pts} 积分${extra>0?` + ¥${extra}（另需在线支付）`:''} 兑换「${it.title}」？积分一旦兑换不可退回。${shipTxt}`})))return;
   const body={userId:USER,pickup:st.pickup,
     shipName:st.ship?st.ship.consignee:'',shipPhone:st.ship?st.ship.phone:'',shipAddress:st.ship?st.ship.line:''};
   try{
-    const r=st.kind==='gear'
-      ?await api(`/api/public/gear-mall/${it.id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-      :await api(`/api/public/clubs/${CLUB}/points-mall/${it.id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    let r;
+    if(extra>0){
+      /* 2026-12-14 额外付费：活动积分商城的钱付到俱乐部账户，装备积分商城付到总平台账户
+         （账户路由由后端按 kind=mall_club/mall_gear 决定，前端不指定收款方）。
+         建单即冻结积分，支付成功才发码；payCheckout 复用报名那套 jsapi/qrcode/mock 流程。 */
+      const chk=st.kind==='gear'
+        ?await api(`/api/public/gear-mall/${it.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+        :await api(`/api/public/clubs/${CLUB}/points-mall/${it.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const paid=await payCheckout({checkoutId:chk.checkoutId});
+      if(!paid)return; /* 用户取消 / 未完成支付：结算单保留待支付，积分仍冻结，可从订单继续支付 */
+      r=paid.result||paid;
+    }else{
+      r=st.kind==='gear'
+        ?await api(`/api/public/gear-mall/${it.id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+        :await api(`/api/public/clubs/${CLUB}/points-mall/${it.id}/redeem`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    }
     ME.ts=0; await meLoadAll(true);
     /* 回到商城列表（弹掉确认页 + 详情页） */
     if(meStack.length&&meStack[meStack.length-1].k==='mallconfirm')meStack.pop();

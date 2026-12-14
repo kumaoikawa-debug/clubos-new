@@ -312,7 +312,7 @@ leader_recommend=LeaderRecommendService()
 club_bi=ClubBusinessIntelligence()
 inventory_engine=ProcurementEngine(warehouse_engine,finance_engine)
 booking_engine=BookingEngine(points_engine,wallet_snapshot,activity_points_policy,membership_engine,benefit_engine,participant_service,gear_points_policy)
-checkout_engine=CheckoutEngine(points_engine,wallet_snapshot,setting,activity_points_policy,membership_engine,benefit_engine,participant_service,inventory_engine,ai_credit_engine,gear_points_policy,commission_rate_service)
+checkout_engine=CheckoutEngine(points_engine,wallet_snapshot,setting,activity_points_policy,membership_engine,benefit_engine,participant_service,inventory_engine,ai_credit_engine,gear_points_policy,commission_rate_service,points_mall_engine=points_mall_engine,gear_mall_engine=gear_mall_engine)
 # 营地会员权益定价层（2026-11-11）：把营地商品金额编排进活动会员/积分/券引擎，
 # 不新建规则、不改 CheckoutEngine.confirm()，只复用同一套口径。
 from clubos_domain.camp_pricing import (CampPricingEngine, read_config as camp_read_benefits_config,
@@ -5033,10 +5033,41 @@ def public_points_mall_detail(club_id:int,item_id:int,user_id:int|None=None):
                                    (int(item_id),int(user_id),int(club_id))).fetchone()[0])
     return {'item':item,'myCount':my_count}
 
+@app.post('/api/public/clubs/{club_id}/points-mall/{item_id}/checkout')
+def public_points_mall_checkout(request:Request,club_id:int,item_id:int,payload:dict=Body(...)):
+    """活动积分商城「积分+额外现金」兑换建单（2026-12-14）：额外现金付到本俱乐部收款账户。
+    额外价格=0 的商品不走这里（前端直接调 /redeem）。积分建单即冻结，支付成功才发码。
+    """
+    club_or_404(club_id)
+    user_id=public_user_id(request,payload.get('userId'))
+    with conn() as c:
+        item=row(c.execute('SELECT * FROM points_mall_items WHERE id=? AND club_id=? AND status="active"',
+                           (int(item_id),int(club_id))))
+        if not item: raise HTTPException(404,'兑换商品不存在或已下架')
+        item=dict(item)
+        if float(item.get('extra_price') or 0)<=0:
+            raise HTTPException(400,'该商品无需额外付费，请直接兑换')
+        checkout_engine.expire_gear(c)
+        try:
+            cid,cash=checkout_engine.create_mall_intent(
+                c,kind='mall_club',item=item,user_id=user_id,club_id=club_id,
+                ship_name=payload.get('shipName'),ship_phone=payload.get('shipPhone'),
+                ship_address=payload.get('shipAddress'),pickup=payload.get('pickup'))
+        except LookupError as e: raise HTTPException(404,str(e))
+        except OverflowError as e: raise HTTPException(409,str(e))
+        except ValueError as e: raise HTTPException(409,str(e))
+    return {'ok':True,'checkoutId':cid,'kind':'mall_club','cashAmount':cash,
+            'pointsCost':int(item.get('points_cost') or 0),'nextAction':'PAY'}
+
 @app.post('/api/public/clubs/{club_id}/points-mall/{item_id}/redeem')
 def public_points_mall_redeem(request:Request,club_id:int,item_id:int,payload:dict=Body(...)):
     user_id=public_user_id(request,payload.get('userId'))
     with conn() as c:
+        # 2026-12-14 资金安全：额外付费商品禁止直接兑换（否则绕过支付白拿）。
+        # 合法履约只从支付成功回调的引擎直调进入；前端走 /checkout → /pay。
+        _x=row(c.execute('SELECT extra_price FROM points_mall_items WHERE id=? AND club_id=?',(int(item_id),int(club_id))))
+        if _x and float(_x.get('extra_price') or 0)>0:
+            raise HTTPException(400,'该商品含额外付费，请走在线支付流程')
         try:
             # 2026-12-10 实物邮寄：goods 类必须带收货地址（引擎校验），随兑换快照落库
             result=points_mall_engine.redeem(c,club_id=club_id,item_id=item_id,user_id=user_id,
@@ -10719,6 +10750,9 @@ def start_checkout_payment(checkout_id:str,payload:dict=Body(default={})):
         attempt=payment_lifecycle.start(c,checkout_id=checkout_id,provider=str(account['provider']),payment_account_id=int(account['id']),channel=str(account.get('channel') or ''),merchant_order_no=mo,metadata=metadata)
         attempt_id=attempt['paymentAttemptId']
         subject='ClubOS活动报名' if intent['kind']=='activity' else 'ClubOS装备商城'
+        if intent['kind'] in ('mall_club','mall_gear'):
+            payload_json=jload(intent.get('payload_json'),{})
+            subject=('积分商城兑换·' + str(payload_json.get('itemTitle') or '商品'))[:120]
         if intent['kind']=='activity':
             payload_json=jload(intent.get('payload_json'),{})
             a=row(c.execute('SELECT title FROM activities WHERE id=?',(payload_json.get('activityId'),))) if payload_json.get('activityId') else None
@@ -12010,11 +12044,40 @@ def public_gear_mall_detail(item_id:int,user_id:int|None=None):
                                    (int(item_id),int(user_id))).fetchone()[0])
     return {'item':item,'myCount':my_count}
 
+@app.post('/api/public/gear-mall/{item_id}/checkout')
+def public_gear_mall_checkout(item_id:int,payload:dict=Body(...)):
+    """装备积分商城「积分+额外现金」兑换建单（2026-12-14）：额外现金付到总平台收款账户。"""
+    user_id=int(payload.get('userId') or 0)
+    if user_id<=0: raise HTTPException(400,'userId required')
+    with conn() as c:
+        if not c.execute('SELECT 1 FROM users WHERE id=?',(user_id,)).fetchone():
+            raise HTTPException(404,'用户不存在')
+        item=row(c.execute('SELECT * FROM gear_mall_items WHERE id=? AND status="active"',(int(item_id),)))
+        if not item: raise HTTPException(404,'兑换商品不存在或已下架')
+        item=dict(item)
+        if float(item.get('extra_price') or 0)<=0:
+            raise HTTPException(400,'该商品无需额外付费，请直接兑换')
+        checkout_engine.expire_gear(c)
+        try:
+            cid,cash=checkout_engine.create_mall_intent(
+                c,kind='mall_gear',item=item,user_id=user_id,club_id=None,
+                ship_name=payload.get('shipName'),ship_phone=payload.get('shipPhone'),
+                ship_address=payload.get('shipAddress'),pickup=payload.get('pickup'))
+        except LookupError as e: raise HTTPException(404,str(e))
+        except OverflowError as e: raise HTTPException(409,str(e))
+        except ValueError as e: raise HTTPException(409,str(e))
+    return {'ok':True,'checkoutId':cid,'kind':'mall_gear','cashAmount':cash,
+            'pointsCost':int(item.get('gear_points_cost') or item.get('points_cost') or 0),'nextAction':'PAY'}
+
 @app.post('/api/public/gear-mall/{item_id}/redeem')
 def public_gear_mall_redeem(item_id:int,payload:dict=Body(...)):
     user_id=int(payload.get('userId') or 0)
     if user_id<=0: raise HTTPException(400,'userId required')
     with conn() as c:
+        # 2026-12-14 资金安全：额外付费商品禁止直接兑换，必须走 /checkout + 支付。
+        _x=row(c.execute('SELECT extra_price FROM gear_mall_items WHERE id=?',(int(item_id),)))
+        if _x and float(_x.get('extra_price') or 0)>0:
+            raise HTTPException(400,'该商品含额外付费，请走在线支付流程')
         # gear_point_accounts.user_id 外键指向 users：不存在的 userId 直接 404，
         # 不让 FK IntegrityError 冒成 500。
         if not c.execute('SELECT 1 FROM users WHERE id=?',(user_id,)).fetchone():

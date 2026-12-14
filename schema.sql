@@ -1010,6 +1010,7 @@ CREATE TABLE IF NOT EXISTS points_mall_redemptions (
   ship_address TEXT,
   pickup TEXT,                                 -- 领取方式快照：mail=邮寄 / self=上门自取（goods 类）
   extra_price REAL NOT NULL DEFAULT 0,         -- 额外价格快照（元）
+  checkout_id TEXT,                            -- 2026-12-14 额外付费支付：锚定支付结算单（幂等/审计）
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(club_id) REFERENCES clubs(id),
   FOREIGN KEY(item_id) REFERENCES points_mall_items(id),
@@ -2960,6 +2961,7 @@ CREATE TABLE IF NOT EXISTS gear_mall_redemptions (
   ship_address TEXT,
   pickup TEXT,                                 -- 领取方式快照：mail=邮寄 / self=上门自取（goods 类）
   extra_price REAL NOT NULL DEFAULT 0,         -- 额外价格快照（元）
+  checkout_id TEXT,                            -- 2026-12-14 额外付费支付：锚定支付结算单（幂等/审计）
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(item_id) REFERENCES gear_mall_items(id),
   FOREIGN KEY(user_id) REFERENCES users(id)
