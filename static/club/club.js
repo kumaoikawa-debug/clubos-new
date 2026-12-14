@@ -1954,23 +1954,64 @@ async function loadMembers(){skel('#tierList',3);
      （积分商城实物单含顾客预留的收货地址，据此邮寄） */
   window._clubReds=reds||[]; window._clubMallReds=mallReds||[];
   $('#clubBenefitRedemptions').innerHTML=(reds.length+mallReds.length)?`<div class="plat-tablewrap"><table class="table"><thead><tr><th>时间</th><th>顾客</th><th>内容</th><th>类型</th><th>积分</th><th>状态</th><th>操作</th></tr></thead><tbody>${
-    (mallReds||[]).map(x=>`<tr><td>${esc(String(x.created_at||'').slice(0,10))}</td><td>${esc(x.user_name||'顾客')}</td><td>${esc(x.item_title)}</td><td><span class="tag">${esc(({coupon:'优惠券',activity:'活动',service:'服务',goods:'实物'}[x.item_type])||x.item_type)}</span></td><td>${x.points_spent||0}</td><td>${x.status==='verified'?'<span class="tag info">已核销</span>':'<span class="tag orange">待核销</span>'}</td><td><button class="btn ghost sm" onclick="viewClubMallRed(${x.id})">详情</button></td></tr>`).join('')
+    (mallReds||[]).map(x=>`<tr><td>${esc(String(x.created_at||'').slice(0,10))}</td><td>${esc(x.user_name||'顾客')}</td><td>${esc(x.item_title)}</td><td><span class="tag">${esc(({coupon:'优惠券',activity:'活动',service:'服务',goods:'实物'}[x.item_type])||x.item_type)}</span></td><td>${x.points_spent||0}</td><td>${clubRedStatusTag(x)}</td><td><button class="btn ghost sm" onclick="viewClubMallRed(${x.id})">详情</button></td></tr>`).join('')
     +(reds||[]).map(x=>`<tr><td>${esc(String(x.created_at||'').slice(0,10))}</td><td>${esc(x.user_name||'用户')}</td><td>${esc(x.title)}</td><td><span class="tag">福利券</span></td><td>${x.points_spent||0}</td><td>${x.status==='used'?'<span class="tag info">已使用</span>':'<span class="tag">待使用</span>'}</td><td><button class="btn ghost sm" onclick="viewClubBenefitRed(${x.id})">详情</button></td></tr>`).join('')
   }</tbody></table></div>`:'<div class="empty">暂无兑换记录</div>';
   }catch(e){loaderError('#tierList',e,'客户与会员加载失败')}
 }
-/* 兑换详情弹窗（2026-12-10）：积分商城单含收货地址（实物邮寄）；福利券单含券码与承担方 */
+/* 2026-12-14 履约闭环：兑换记录状态标签——邮寄实物未发货=待发货，已填物流=已发货，核销=已核销，
+   券类（coupon，code 为空）兑换即到账 */
+function clubRedStatusTag(x){
+  if(x.status==='verified')return '<span class="tag info">已核销</span>';
+  if(x.status==='shipped')return '<span class="tag">已发货</span>';
+  if(x.item_type==='coupon')return '<span class="tag info">已到账</span>';
+  if(x.item_type==='goods'&&x.pickup==='mail')return '<span class="tag orange">待发货</span>';
+  return '<span class="tag orange">待核销</span>';
+}
+window.clubRedStatusTag=clubRedStatusTag;
+/* 兑换详情弹窗（2026-12-10）：积分商城单含收货地址（实物邮寄）；福利券单含券码与承担方
+   2026-12-14 履约闭环：详情内直接核销（自取/服务/活动）或填物流单号发货（邮寄实物） */
 function viewClubMallRed(id){
   const x=(window._clubMallReds||[]).find(r=>Number(r.id)===Number(id));
   if(!x){uxDialog({title:'读取失败',body:'<div class="sub">请刷新页面后重试</div>'});return}
   const ship=(x.ship_address||'')?`<div class="ux-field"><div class="ux-field__t">收货地址（实物邮寄）</div><div style="padding:10px 12px;border:1.5px solid #15624333;border-radius:10px;background:#f4faf6;line-height:1.7"><b>${esc(x.ship_name||'')}</b> · ${esc(x.ship_phone||'')}<br>${esc(x.ship_address||'')}</div></div>`:'';
+  const track=(x.status==='shipped')?`<div class="ux-field"><div class="ux-field__t">物流单号</div><div style="font-size:17px;font-weight:800;letter-spacing:.5px">${esc(x.tracking_no||'—')}<span style="font-weight:400;color:#8a988f;font-size:13px"> · 发货于 ${esc(String(x.shipped_at||'').slice(0,16))}</span></div></div>`
+    :((x.item_type==='goods'&&x.pickup==='mail'&&x.status==='issued')?'<div class="ux-field"><div class="ux-field__t">物流单号</div><div style="color:#e6a23c;font-weight:600">尚未发货 —— 点下方「去发货」填写物流单号</div></div>':'');
+  const canVerify=x.status!=='verified'&&x.status!=='shipped'&&x.item_type!=='coupon'&&!(x.item_type==='goods'&&x.pickup==='mail');
+  const canShip=x.status==='issued'&&x.item_type==='goods'&&x.pickup==='mail';
+  let foot='<button class="btn ghost" type="button" data-ok>关闭</button>';
+  if(canVerify)foot+='<button class="btn" type="button" onclick="verifyClubMallRed('+x.id+')">核销</button>';
+  if(canShip)foot+='<button class="btn" type="button" onclick="shipClubMallRed('+x.id+')">去发货</button>';
   uxDialog({title:'兑换详情 · '+(x.item_title||''),wide:true,body:`
     <div class="ux-field"><div class="ux-field__t">核销码</div><div style="font-size:20px;font-weight:800;letter-spacing:1px">${esc(x.code||'—')}</div></div>
-    <div class="ux-field"><div class="ux-field__t">状态</div><div>${x.status==='verified'?`已核销（${esc(String(x.verified_at||'').slice(0,16))}${x.verified_by?` · ${esc(x.verified_by)}`:''}）`:'待核销'}</div></div>
+    <div class="ux-field"><div class="ux-field__t">状态</div><div>${x.status==='verified'?`已核销（${esc(String(x.verified_at||'').slice(0,16))}${x.verified_by?` · ${esc(x.verified_by)}`:''}）`:clubRedStatusTag(x)}</div></div>
     <div class="ux-field"><div class="ux-field__t">顾客</div><div>${esc(x.user_name||'顾客')}${x.user_phone?` · ${esc(x.user_phone)}`:''}（用户 #${x.user_id}）</div></div>
     <div class="ux-field"><div class="ux-field__t">兑换信息</div><div>${esc(({coupon:'优惠券',activity:'活动',service:'服务',goods:'实物'}[x.item_type])||x.item_type)} · ${x.points_spent||0} 活动积分${Number(x.extra_price||0)>0?` · 额外 ¥${esc(x.extra_price)}`:''}${x.pickup==='mail'?' · 邮寄':x.pickup==='self'?' · 上门自取':''} · 兑换于 ${esc(String(x.created_at||'').slice(0,19))}</div></div>
-    ${ship}`});
+    ${ship}${track}`,foot});
 }
+/* 行级核销（2026-12-14）：详情弹窗直接核销，不用顾客报码 */
+window.verifyClubMallRed=async function(id){
+  const x=(window._clubMallReds||[]).find(r=>Number(r.id)===Number(id));
+  if(!x)return;
+  if(!(await uxConfirm({title:'核销确认',message:`确认已向顾客交付「${x.item_title||''}」？核销后顾客端的核销码将失效。`})))return;
+  try{
+    await api(`/api/club/${CLUB}/points-mall/${id}/verify-id`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    toast('已核销');
+  }catch(e){uxDialog({title:'核销失败',body:`<div class="sub">${esc((e&&e.message)||'请稍后重试')}</div>`});}
+  loadMembers();
+};
+/* 实物邮寄发货（2026-12-14）：填物流单号 → status=shipped，C 端详情同步可见 */
+window.shipClubMallRed=async function(id){
+  const x=(window._clubMallReds||[]).find(r=>Number(r.id)===Number(id));
+  if(!x)return;
+  const d=await uxForm({title:'发货登记 · '+(x.item_title||''),hint:`收货：${x.ship_name||''} ${x.ship_phone||''}（${x.ship_address||''}）`,submitText:'确认发货',fields:[{name:'trackingNo',label:'物流单号',required:true,full:true,placeholder:'如 SF1234567890，填好保存后顾客端立即可见'}]});
+  if(!d||!String(d.trackingNo||'').trim())return;
+  try{
+    await api(`/api/club/${CLUB}/points-mall/${id}/ship`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trackingNo:String(d.trackingNo).trim()})});
+    toast('发货成功，顾客端已可见物流单号');
+  }catch(e){uxDialog({title:'发货失败',body:`<div class="sub">${esc((e&&e.message)||'请稍后重试')}</div>`});}
+  loadMembers();
+};
 function viewClubBenefitRed(id){
   const x=(window._clubReds||[]).find(r=>Number(r.id)===Number(id));
   if(!x){uxDialog({title:'读取失败',body:'<div class="sub">请刷新页面后重试</div>'});return}

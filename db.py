@@ -224,6 +224,10 @@ def _run_compat_migrations(c):
         _ensure_column(c,_t,'extra_price','extra_price REAL NOT NULL DEFAULT 0')
         # 2026-12-14 额外付费支付：兑换记录锚定支付结算单，做幂等与资金审计
         _ensure_column(c,_t,'checkout_id','checkout_id TEXT')
+        # 2026-12-14 兑换履约闭环：实物邮寄发货登记（物流单号 + 发货时间），
+        # C 端兑换详情同步可见；核销走既有 verify，发货态 status='shipped'
+        _ensure_column(c,_t,'tracking_no','tracking_no TEXT')
+        _ensure_column(c,_t,'shipped_at','shipped_at TEXT')
     # 2026-12-10 参考截图改版：两商城商品表补「额外价格 / 每人限购 / 领取方式 / 富文本详情」
     for _t in ('points_mall_items','gear_mall_items'):
         _ensure_column(c,_t,'extra_price','extra_price REAL NOT NULL DEFAULT 0')

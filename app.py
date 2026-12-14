@@ -4970,6 +4970,29 @@ def club_points_mall_verify(club_id:int,payload:dict=Body(...)):
         except ValueError as e: raise HTTPException(409,str(e))
     return {'ok':True,'redemption':r}
 
+@app.post('/api/club/{club_id}/points-mall/{rid}/verify-id')
+def club_points_mall_verify_id(club_id:int,rid:int):
+    """行级核销（2026-12-14）：兑换记录详情里直接核销，不用顾客报码。"""
+    club_or_404(club_id)
+    with conn() as c:
+        rec=c.execute('SELECT code,club_id FROM points_mall_redemptions WHERE id=?',(int(rid),)).fetchone()
+        if not rec or int(rec['club_id'])!=int(club_id): raise HTTPException(404,'兑换记录不存在或不属于本俱乐部')
+        try: r=points_mall_engine.verify(c,club_id=club_id,code=str(rec['code'] or ''),operator='club')
+        except LookupError as e: raise HTTPException(404,str(e))
+        except ValueError as e: raise HTTPException(409,str(e))
+    return {'ok':True,'redemption':r}
+
+@app.post('/api/club/{club_id}/points-mall/{rid}/ship')
+def club_points_mall_ship(club_id:int,rid:int,payload:dict=Body(...)):
+    """实物邮寄发货登记（2026-12-14 履约闭环）：填物流单号，C 端兑换详情同步可见。"""
+    club_or_404(club_id)
+    with conn() as c:
+        try: r=points_mall_engine.ship(c,club_id=club_id,redemption_id=rid,
+                                       tracking_no=str(payload.get('trackingNo') or ''),operator='club')
+        except LookupError as e: raise HTTPException(404,str(e))
+        except ValueError as e: raise HTTPException(409,str(e))
+    return {'ok':True,'redemption':r}
+
 @app.get('/api/public/clubs/{club_id}/points-mall')
 def public_points_mall(request:Request,club_id:int,user_id:int|None=None):
     """C 端积分商城：可兑换商品 + 我的兑换记录 + 当前积分。"""
@@ -12036,6 +12059,27 @@ def platform_gear_mall_verify(payload:dict=Body(...)):
         except LookupError as e: raise HTTPException(404,str(e))
         except ValueError as e: raise HTTPException(409,str(e))
     return {'redemption':r}
+
+@app.post('/api/platform/gear-mall/{rid}/ship')
+def platform_gear_mall_ship(rid:int,payload:dict=Body(...)):
+    """实物邮寄发货登记（2026-12-14 履约闭环）：填物流单号，C 端兑换详情同步可见。"""
+    with conn() as c:
+        try: r=gear_mall_engine.ship(c,redemption_id=rid,
+                                     tracking_no=str(payload.get('trackingNo') or ''),operator='platform')
+        except LookupError as e: raise HTTPException(404,str(e))
+        except ValueError as e: raise HTTPException(409,str(e))
+    return {'ok':True,'redemption':r}
+
+@app.post('/api/platform/gear-mall/{rid}/verify-id')
+def platform_gear_mall_verify_id(rid:int):
+    """行级核销（2026-12-14）：兑换记录详情里直接核销，不用顾客报码。"""
+    with conn() as c:
+        rec=c.execute('SELECT code FROM gear_mall_redemptions WHERE id=?',(int(rid),)).fetchone()
+        if not rec: raise HTTPException(404,'兑换记录不存在')
+        try: r=gear_mall_engine.verify(c,code=str(rec['code'] or ''),operator='platform')
+        except LookupError as e: raise HTTPException(404,str(e))
+        except ValueError as e: raise HTTPException(409,str(e))
+    return {'ok':True,'redemption':r}
 
 @app.get('/api/public/gear-mall')
 def public_gear_mall(user_id:int|None=None):

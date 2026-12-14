@@ -247,6 +247,27 @@ class GearPointsMallEngine:
         r = dict(c.execute('SELECT * FROM gear_mall_redemptions WHERE id=?', (r['id'],)).fetchone())
         return r
 
+    def ship(self, c, *, redemption_id: int, tracking_no: str, operator: str = 'platform') -> dict[str, Any]:
+        """实物邮寄发货登记（2026-12-14 履约闭环）：填物流单号 → status='shipped'，
+        C 端兑换详情同步可见物流信息。仅 issued 态可发货（核销后不可再改）。"""
+        row = c.execute('SELECT * FROM gear_mall_redemptions WHERE id=?', (int(redemption_id),)).fetchone()
+        if not row:
+            raise LookupError('兑换记录不存在')
+        r = dict(row)
+        if r['status'] == 'verified':
+            raise ValueError('该记录已核销，无需发货')
+        if r['status'] == 'shipped':
+            raise ValueError(f'该记录已于 {str(r.get("shipped_at") or "")[:16]} 发货')
+        tn = str(tracking_no or '').strip()
+        if not tn:
+            raise ValueError('请填写物流单号')
+        cur = c.execute('''UPDATE gear_mall_redemptions SET status='shipped',tracking_no=?,
+                     shipped_at=CURRENT_TIMESTAMP WHERE id=? AND status='issued' ''',
+                     (tn, int(redemption_id)))
+        if cur.rowcount != 1:
+            raise ValueError('发货失败：记录状态已变化，请刷新后重试')
+        return dict(c.execute('SELECT * FROM gear_mall_redemptions WHERE id=?', (int(redemption_id),)).fetchone())
+
     def redemption_records(self, c) -> list[dict[str, Any]]:
         return [dict(r) for r in c.execute(
             '''SELECT m.*, u.name user_name, u.phone user_phone

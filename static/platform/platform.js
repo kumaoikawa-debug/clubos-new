@@ -288,9 +288,10 @@ async function loadGearMallAdmin(){
     return `<div class="list-row"><div class="list-row__main"><div class="list-row__title">${x.image_url?`<img src="${esc(x.image_url)}" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:cover;vertical-align:middle;margin-right:8px" onerror="this.remove()">`:''}${esc(x.title)} <span class="tag">${esc(x.typeName||x.item_type)}</span>${x.status!=='active'?' <span class="tag orange">已下架</span>':''}</div><div class="list-row__sub">${x.gear_points_cost} 装备积分${Number(x.extra_price||0)>0?` + ¥${esc(x.extra_price)}`:''} · 库存 ${x.stock==null?'不限':x.stock}${x.per_user_limit?` · 每人限 ${x.per_user_limit} 件`:''}${pk?` · ${pk}`:''}${x.description?` · ${esc(x.description)}`:''}</div></div><div class="list-row__end"><button class="btn ghost" onclick="editGearMallItem(${x.id})">编辑</button><button class="btn ghost" onclick="delGearMallItem(${x.id})">删除</button></div></div>`;
   }).join('')||platEmpty('还没有兑换商品，点「＋ 兑换商品」上架','＋ 兑换商品','addGearMallItem()');
     listBoxes.forEach(b=>{b.innerHTML=listHtml});
-    /* 2026-12-10 兑换记录表格化：一行一单，点「详情」看完整信息（实物单含收货地址，便于邮寄） */
+    /* 2026-12-10 兑换记录表格化：一行一单，点「详情」看完整信息（实物单含收货地址，便于邮寄）
+       2026-12-14 履约闭环：状态细分 待发货/已发货；详情弹窗内直接核销或填物流单号发货 */
     window._gearMallReds=reds||[];
-    const redHtml=reds&&reds.length?`<div class="plat-tablewrap"><table class="table"><thead><tr><th>兑换时间</th><th>顾客</th><th>商品</th><th>类型</th><th>积分</th><th>状态</th><th>操作</th></tr></thead><tbody>${reds.map(x=>`<tr><td>${esc(String(x.created_at||'').slice(0,16))}</td><td>${esc(x.user_name||'顾客')}</td><td>${esc(x.item_title)}</td><td><span class="tag">${esc(x.item_type==='goods'?'实物':'服务')}</span></td><td>${x.points_spent}</td><td>${x.status==='verified'?'<span class="tag info">已核销</span>':'<span class="tag orange">待核销</span>'}</td><td><button class="btn ghost sm" onclick="viewGearMallRed(${x.id})">详情</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">暂无兑换记录</div>';
+    const redHtml=reds&&reds.length?`<div class="plat-tablewrap"><table class="table"><thead><tr><th>兑换时间</th><th>顾客</th><th>商品</th><th>类型</th><th>积分</th><th>状态</th><th>操作</th></tr></thead><tbody>${reds.map(x=>`<tr><td>${esc(String(x.created_at||'').slice(0,16))}</td><td>${esc(x.user_name||'顾客')}</td><td>${esc(x.item_title)}</td><td><span class="tag">${esc(x.item_type==='goods'?'实物':'服务')}</span></td><td>${x.points_spent}</td><td>${gearRedStatusTag(x)}</td><td><button class="btn ghost sm" onclick="viewGearMallRed(${x.id})">详情</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">暂无兑换记录</div>';
     redBoxes.forEach(b=>{b.innerHTML=redHtml});
   }catch(e){loaderError('#gearMallItemList',e,'loadGearMallAdmin 加载失败');loaderError('[data-gear-mall-reds]',e,'loadGearMallAdmin 加载失败')}
 }
@@ -323,18 +324,60 @@ async function delGearMallItem(id){
   await api(`/api/platform/gear-mall/${id}`,{method:'DELETE'});
   toast('已删除');loadGearMallAdmin();
 }
-/* 兑换详情弹窗（2026-12-10）：完整信息 + 实物单收货地址高亮，方便照着邮寄 */
+/* 2026-12-14 履约闭环：兑换记录状态标签——邮寄实物未发货=待发货，已填物流=已发货，核销=已核销 */
+function gearRedStatusTag(x){
+  if(x.status==='verified')return '<span class="tag info">已核销</span>';
+  if(x.status==='shipped')return '<span class="tag">已发货</span>';
+  if(x.item_type==='goods'&&x.pickup==='mail')return '<span class="tag orange">待发货</span>';
+  return '<span class="tag orange">待核销</span>';
+}
+window.gearRedStatusTag=gearRedStatusTag;
+/* 兑换详情弹窗（2026-12-10）：完整信息 + 实物单收货地址高亮，方便照着邮寄
+   2026-12-14 履约闭环：详情内直接核销（自取/服务）或填物流单号发货（邮寄实物），
+   C 端兑换详情同步可见物流单号 */
 function viewGearMallRed(id){
   const x=(window._gearMallReds||[]).find(r=>Number(r.id)===Number(id));
   if(!x){showAlert({title:'读取失败',message:'请刷新页面后重试'});return}
   const ship=(x.ship_address||'')?`<div class="ux-field"><div class="ux-field__t">收货地址（实物邮寄）</div><div style="padding:10px 12px;border:1.5px solid #15624333;border-radius:10px;background:#f4faf6;line-height:1.7"><b>${esc(x.ship_name||'')}</b> · ${esc(x.ship_phone||'')}<br>${esc(x.ship_address||'')}</div></div>`:'';
+  const track=(x.status==='shipped')?`<div class="ux-field"><div class="ux-field__t">物流单号</div><div style="font-size:17px;font-weight:800;letter-spacing:.5px">${esc(x.tracking_no||'—')}<span style="font-weight:400;color:#8a988f;font-size:13px"> · 发货于 ${esc(String(x.shipped_at||'').slice(0,16))}</span></div></div>`
+    :((x.item_type==='goods'&&x.pickup==='mail'&&x.status==='issued')?'<div class="ux-field"><div class="ux-field__t">物流单号</div><div style="color:#e6a23c;font-weight:600">尚未发货 —— 点下方「去发货」填写物流单号</div></div>':'');
+  const canVerify=x.status!=='verified'&&x.status!=='shipped'&&!(x.item_type==='goods'&&x.pickup==='mail');
+  const canShip=x.status==='issued'&&x.item_type==='goods'&&x.pickup==='mail';
+  let foot='<button class="btn ghost" type="button" data-ok>关闭</button>';
+  if(canVerify)foot+='<button class="btn" type="button" onclick="verifyGearMallRed('+x.id+')">核销</button>';
+  if(canShip)foot+='<button class="btn" type="button" onclick="shipGearMallRed('+x.id+')">去发货</button>';
   uxDialog({title:'兑换详情 · '+(x.item_title||''),wide:true,body:`
     <div class="ux-field"><div class="ux-field__t">核销码</div><div style="font-size:20px;font-weight:800;letter-spacing:1px">${esc(x.code||'—')}</div></div>
-    <div class="ux-field"><div class="ux-field__t">状态</div><div>${x.status==='verified'?`已核销（${esc(String(x.verified_at||'').slice(0,16))} · ${esc(x.verified_by||'')}）`:'待核销'}</div></div>
+    <div class="ux-field"><div class="ux-field__t">状态</div><div>${x.status==='verified'?`已核销（${esc(String(x.verified_at||'').slice(0,16))} · ${esc(x.verified_by||'')}）`:gearRedStatusTag(x)}</div></div>
     <div class="ux-field"><div class="ux-field__t">顾客</div><div>${esc(x.user_name||'顾客')}${x.user_phone?` · ${esc(x.user_phone)}`:''}（用户 #${x.user_id}）</div></div>
     <div class="ux-field"><div class="ux-field__t">兑换信息</div><div>${esc(x.item_type==='goods'?'实物':'一次服务')} · ${x.points_spent} 装备积分${Number(x.extra_price||0)>0?` · 额外 ¥${esc(x.extra_price)}`:''}${x.pickup==='mail'?' · 邮寄':x.pickup==='self'?' · 上门自取':''} · 兑换于 ${esc(String(x.created_at||'').slice(0,19))}</div></div>
-    ${ship}`});
+    ${ship}${track}`,foot});
 }
+/* 行级核销（2026-12-14）：详情弹窗直接核销，不用顾客报码 */
+async function verifyGearMallRed(id){
+  const x=(window._gearMallReds||[]).find(r=>Number(r.id)===Number(id));
+  if(!x)return;
+  if(!(await uxConfirm({title:'核销确认',message:`确认已向顾客交付「${x.item_title||''}」？核销后顾客端的核销码将失效。`})))return;
+  try{
+    const r=await api(`/api/platform/gear-mall/${id}/verify-id`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    showAlert({title:'核销成功',message:`「${r.redemption.item_title}」已核销（${r.redemption.points_spent} 装备积分）`});
+  }catch(e){showAlert({title:'核销失败',message:(e&&e.message)||'请稍后重试'});}
+  loadGearMallAdmin();
+}
+window.verifyGearMallRed=verifyGearMallRed;
+/* 实物邮寄发货（2026-12-14）：填物流单号 → status=shipped，C 端详情同步可见 */
+async function shipGearMallRed(id){
+  const x=(window._gearMallReds||[]).find(r=>Number(r.id)===Number(id));
+  if(!x)return;
+  const d=await showForm({title:'发货登记 · '+(x.item_title||''),desc:`收货：${x.ship_name||''} ${x.ship_phone||''}（${x.ship_address||''}）`,submitText:'确认发货',fields:[{name:'trackingNo',label:'物流单号',required:true,full:true,placeholder:'如 SF1234567890，填好保存后顾客端立即可见'}]});
+  if(!d||!String(d.trackingNo||'').trim())return;
+  try{
+    await api(`/api/platform/gear-mall/${id}/ship`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trackingNo:String(d.trackingNo).trim()})});
+    showAlert({title:'发货成功',message:'顾客在「兑换详情」里已能看到物流单号。'});
+  }catch(e){showAlert({title:'发货失败',message:(e&&e.message)||'请稍后重试'});}
+  loadGearMallAdmin();
+}
+window.shipGearMallRed=shipGearMallRed;
 async function verifyGearMallCode(){
   const d=await showForm({title:'核销装备积分商城兑换码',desc:'顾客出示 GM- 开头的核销码，输入即可核销。',submitText:'核销',fields:[{name:'code',label:'核销码',required:true,full:true,placeholder:'如 GM-1A2B3C4D'}]});
   if(!d)return;
