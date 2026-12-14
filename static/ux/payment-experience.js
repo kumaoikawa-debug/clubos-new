@@ -47,7 +47,7 @@ async function qrPayment(checkoutId,url){let closed=false,finished=false,finish;
      csrf cookie、simulateSuccess 短路反而能成功），也就是说这个断点只在「正常登录下单」时出现，
      demo 里几乎每单都会撞上。补一条模拟支付面板：不接任何真实渠道，但走完整状态机 ——
      确认走 /confirm（后端 local-manual 的幂等确认），返回的是与真实渠道同一个形状的 result。 */
-  if(a.type==='mock')return await localSimulatePayment(checkout.checkoutId,a);
+  if(a.type==='mock')return await localSimulatePayment(checkout.checkoutId,Object.assign({},a,{settlement:checkout.settlement}));
   toast('当前支付渠道没有返回可执行的付款方式，请到订单查看。');return null;
  };
 /* 待支付订单的两个出口：继续支付、取消订单。
@@ -83,16 +83,24 @@ async function localSimulatePayment(checkoutId,action){
   const amount=Number((action&&action.amount)||0)||0;
   const box=document.createElement('div');box.className='ux-payment-body';
   const note=document.createElement('p');note.className='sub';
-  note.textContent='当前为本地模拟支付：不会产生任何真实扣款，确认后由服务端按本地通道幂等确认这笔订单。';
+  note.textContent='当前为本地演示收银台：不会产生任何真实扣款，确认后由服务端按本地通道幂等确认这笔订单。';
+  /* 2026-12-14 结算明细：把积分/现金/收款方/合计在收银台里列清（报名/装备单没有 settlement 时保持原样）。 */
+  const set=(action&&action.settlement)||null;
+  let detail=null;
+  if(set){detail=document.createElement('div');
+    detail.style.cssText='width:100%;background:#f7f9f6;border:1px solid #e0eae0;border-radius:10px;padding:10px 13px;text-align:left';
+    const rows=[['积分支付',(set.points||0)+' 积分（已扣减）'],['现金支付','¥'+Number(set.cash||0).toFixed(2)],['收款方',set.payee||'—'],['合计','¥'+Number(set.cash||0).toFixed(2)+' + '+(set.points||0)+' 积分']];
+    for(const [k,v] of rows){const r=document.createElement('div');r.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;padding:6px 0'+(k==='合计'?';border-top:1px solid #d8e3dd;font-weight:800;margin-top:4px':'');const a=document.createElement('span'),b=document.createElement('strong');a.style.cssText='color:#6e7e72'+(k==='合计'?';color:#1a2b23':'');b.style.cssText=k==='积分支付'?'color:#c0473b':k==='现金支付'?'color:#c96a1e':'';a.textContent=k;b.textContent=v;r.append(a,b);detail.append(r)}
+  }
   const amt=document.createElement('div');amt.className='ux-pay-code';amt.textContent=amount?money(amount):'—';
   const controls=document.createElement('div');controls.className='ux-pay-controls';
   const pay=document.createElement('button');pay.type='button';pay.className='btn';pay.textContent='确认已支付';
   const cancel=document.createElement('button');cancel.type='button';cancel.className='btn secondary';cancel.textContent='取消这笔订单';
   controls.append(pay,cancel);
   const status=document.createElement('div');status.className='ux-payment-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  box.append(note,amt,controls,status);
+  box.append(note);if(detail)box.append(detail);box.append(amt,controls,status);
   let finished=false,finish;const result=new Promise(res=>finish=res);
-  const dlg=sheet({title:'本地模拟支付',desc:'订单 '+checkoutId,body:box,actionLabel:'稍后到订单查看',
+  const dlg=sheet({title:'收银台 · 确认支付',desc:'订单 '+checkoutId,body:box,actionLabel:'稍后到订单查看',
     onClose:()=>{if(!finished)finish(null)}});
   pay.onclick=async()=>{const st=uxBusyOn(pay);try{const r=await post('/api/public/checkouts/'+checkoutId+'/confirm',{commerceOrderId:checkoutId});finished=true;status.textContent='已确认，订单完成';finish(r);dlg.close()}catch(e){status.textContent=e.message||'确认失败，可稍后从订单重新发起'}finally{uxBusyOff(st)}};
   cancel.onclick=async()=>{const st=uxBusyOn(cancel);try{await post('/api/public/checkouts/'+checkoutId+'/cancel',{});finished=true;status.textContent='订单已取消，积分占用已释放';finish(null);dlg.close()}catch(e){status.textContent=e.message||'取消失败'}finally{uxBusyOff(st)}};

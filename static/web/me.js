@@ -2054,7 +2054,11 @@ async function meMallConfirmRedeem(){
   const pts=Number(it.gear_points_cost||it.points_cost||0);
   const extra=Number(it.extra_price||0);
   const shipTxt=st.ship?`\n\n收货：${st.ship.consignee} ${st.ship.phone}\n${st.ship.line}`:(st.pickup==='self'?'\n\n到店自取，凭核销码领取':'');
-  if(!(await showConfirm({title:'确认兑换',message:`用 ${pts} 积分${extra>0?` + ¥${extra}（另需在线支付）`:''} 兑换「${it.title}」？积分一旦兑换不可退回。${shipTxt}`})))return;
+  const payee=st.kind==='gear'?'远拓旅游总平台':'本俱乐部';
+  /* 2026-12-14 结算明细：积分付多少 / 现金付多少 / 收款方 / 合计，一次说清。
+     积分确认后直接扣减；现金>0 进收银台完成付款后才发核销码。 */
+  const settlement=`积分支付：${pts} 积分（确认后直接扣减）\n现金支付：¥${extra}\n收款方：${payee}\n合计：¥${extra} + ${pts}积分\n\n商品：${it.title} ×1`;
+  if(!(await showConfirm({title:'结算明细',message:`${settlement}${shipTxt}`})))return;
   const body={userId:USER,pickup:st.pickup,
     shipName:st.ship?st.ship.consignee:'',shipPhone:st.ship?st.ship.phone:'',shipAddress:st.ship?st.ship.line:''};
   try{
@@ -2066,7 +2070,7 @@ async function meMallConfirmRedeem(){
       const chk=st.kind==='gear'
         ?await api(`/api/public/gear-mall/${it.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
         :await api(`/api/public/clubs/${CLUB}/points-mall/${it.id}/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-      const paid=await payCheckout({checkoutId:chk.checkoutId});
+      const paid=await payCheckout({checkoutId:chk.checkoutId,settlement:{points:chk.pointsCost||pts,cash:chk.cashAmount||extra,payee:payee}});
       if(!paid)return; /* 用户取消 / 未完成支付：结算单保留待支付，积分仍冻结，可从订单继续支付 */
       r=paid.result||paid;
     }else{
