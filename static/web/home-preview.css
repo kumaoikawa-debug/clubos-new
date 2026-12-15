@@ -85,6 +85,10 @@ body.hp-home #homeFeed{display:none}
 .ht-root .hero-a .hero-copy{bottom:37px}
 .ht-root .a-categories{margin-top:15px}
 .ht-root .category-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+/* 2026-12-15 分类>4 横滑：固定每格宽度、容器溢出横滚、隐藏滚动条、snap 对齐 */
+.ht-root .category-tiles.cat-scroll{grid-template-columns:none;display:flex;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;padding-bottom:4px;scrollbar-width:none}
+.ht-root .category-tiles.cat-scroll::-webkit-scrollbar{display:none}
+.ht-root .category-tiles.cat-scroll button{flex:0 0 calc(25% - 18px);scroll-snap-align:start}
 .ht-root .category-tiles button{height:72px;background:#e7ece0;border-radius:12px;padding:8px 11px;display:flex;flex-direction:column;gap:6px}
 .ht-root .category-tiles span{font-family:Inter,Arial,sans-serif;color:#6b806d;font-size:11px;font-weight:700}
 .ht-root .category-tiles b{font-size:16px;color:#233d30}
@@ -105,6 +109,10 @@ body.hp-home #homeFeed{display:none}
 .ht-root .hero-b h2 span{display:block;font-size:34px}
 .ht-root .hero-b .hero-copy p{margin-top:17px}
 .ht-root .b-categories{margin-top:16px}
+/* B 模板分类>4 横滑 */
+.ht-root .b-categories .pills.cat-scroll{overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;padding-bottom:4px;scrollbar-width:none}
+.ht-root .b-categories .pills.cat-scroll::-webkit-scrollbar{display:none}
+.ht-root .b-categories .pills.cat-scroll .pill{flex:0 0 auto;min-width:66px;padding:0 11px;scroll-snap-align:start}
 .ht-root .b-categories .pills .pill{background:#252e29;color:#dce4dd;height:42px;font-size:13px}
 .ht-root .b-categories .pills .selected{background:var(--accent);color:#111914}
 .ht-root .b-list{margin-top:25px;padding-bottom:22px}

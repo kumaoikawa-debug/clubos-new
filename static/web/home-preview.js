@@ -100,6 +100,17 @@
   }
   function action(label,act,value='',cls=''){return `<button type="button" class="${cls}" data-action="${act}" data-value="${esc(value)}">${esc(label)}</button>`;}
   function pill(label,act='category',value=label,cls=''){return action(label,act,value,`pill ${cls}`);}
+  /* 2026-12-15：模板分类标签直接吃后台活动分类（state.cats 由公开端点加载）。
+     无分类回退设计稿文案；超过 4 个加 cat-scroll 走横向滑动（≤4 保持均分原样）。 */
+  function templateCats(fallback){const names=(state.cats||[]).map(x=>String((x&&x.name)||'').trim()).filter(Boolean);return names.length?names:fallback;}
+  function categoryTilesHtml(){
+    const names=templateCats(['徒步','登山','露营','攀岩']),more=names.length>4?' cat-scroll':'';
+    return `<div class="category-tiles${more}">${names.map((x,i)=>`<button type="button" data-action="category" data-value="${esc(x)}"><span>${String(i+1).padStart(2,'0')}</span><b>${esc(x)}</b></button>`).join('')}</div>`;
+  }
+  function categoryPillsHtml(){
+    const names=templateCats(['徒步','攀岩','飞拉达','越野']),more=names.length>4?' cat-scroll':'';
+    return `<div class="pills${more}">${names.map((x,i)=>pill(x,'category',x,i===2?'selected':'')).join('')}</div>`;
+  }
   function nav(labels=['首页','活动','发现','我的']){
     const map=['whome','wactivities','wcamp','wme'];
     return `<nav class="bottom-nav" aria-label="预览导航">${labels.map((l,i)=>`<button type="button" data-nav="${map[i]||'wactivities'}" ${i===0?'aria-current="page"':''}><span class="nav-symbol" aria-hidden="true">${['⌂','▤','◎','○'][i]}</span><span>${esc(l)}</span></button>`).join('')}<span class="home-indicator" aria-hidden="true"></span></nav>`;
@@ -121,7 +132,7 @@
       ?heroCarousel('A',slides.map((s,i)=>heroSlideHtml(s,i,'A')).join(''),slides.length)
       :`<section class="hero hero-a">${heroFallbackHtml('A')}</section>`;
     const cards=acts.length?acts.map(a=>activityCard(a,{meta:metaOf(a)})).join(''):'<div class="hp-empty">暂无可展示活动</div>';
-    return shell('A',`<header class="a-header">${action(cityLabel(),'all','','city')}<h1>今天，去山里。</h1><p>把周末交给自然</p></header>${hero}<section class="a-categories">${heading('探索户外','全部  ›')}<div class="category-tiles">${['徒步','登山','露营','攀岩'].map((x,i)=>`<button type="button" data-action="category" data-value="${esc(x)}"><span>0${i+1}</span><b>${esc(x)}</b></button>`).join('')}</div></section><section class="a-list">${heading('周末出发','更多  ›')}<div class="activity-list">${cards}</div></section>`);
+    return shell('A',`<header class="a-header">${action(cityLabel(),'all','','city')}<h1>今天，去山里。</h1><p>把周末交给自然</p></header>${hero}<section class="a-categories">${heading('探索户外','全部  ›')}${categoryTilesHtml()}</section><section class="a-list">${heading('周末出发','更多  ›')}<div class="activity-list">${cards}</div></section>`);
   }
   function B(){
     const acts=pickActs(2);
@@ -130,7 +141,7 @@
       ?heroCarousel('B',slides.map((s,i)=>heroSlideHtml(s,i,'B')).join(''),slides.length)
       :`<section class="hero hero-b">${heroFallbackHtml('B')}</section>`;
     const cards=acts.length?acts.map(a=>activityCard(a,{meta:metaOf(a)})).join(''):'<div class="hp-empty">暂无可展示活动</div>';
-    return shell('B',`<header class="b-header"><div class="split"><h1 class="latin">GO OUTSIDE.</h1>${action(cityLabel(),'all','','city')}</div><p>不止于日常</p></header>${hero}<section class="b-categories">${heading('你的下一场挑战')}<div class="pills">${['徒步','攀岩','飞拉达','越野'].map((x,i)=>pill(x,'category',x,i===2?'selected':'')).join('')}</div></section><section class="b-list">${heading('热门活动','查看全部  ›')}<div class="activity-list">${cards}</div></section>`,['首页','活动','发现','我的']);
+    return shell('B',`<header class="b-header"><div class="split"><h1 class="latin">GO OUTSIDE.</h1>${action(cityLabel(),'all','','city')}</div><p>不止于日常</p></header>${hero}<section class="b-categories">${heading('你的下一场挑战')}${categoryPillsHtml()}</section><section class="b-list">${heading('热门活动','查看全部  ›')}<div class="activity-list">${cards}</div></section>`,['首页','活动','发现','我的']);
   }
   function E(){
     const acts=pickActs(2),hero=state.acts[0];
