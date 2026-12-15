@@ -88,10 +88,13 @@ body.hp-home #homeFeed{display:none}
 /* 2026-12-15 分类>4 横滑：固定每格宽度、容器溢出横滚、隐藏滚动条、snap 对齐 */
 .ht-root .category-tiles.cat-scroll{grid-template-columns:none;display:flex;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;padding-bottom:4px;scrollbar-width:none}
 .ht-root .category-tiles.cat-scroll::-webkit-scrollbar{display:none}
-.ht-root .category-tiles.cat-scroll button{flex:0 0 calc(25% - 18px);scroll-snap-align:start}
-.ht-root .category-tiles button{height:72px;background:#e7ece0;border-radius:12px;padding:8px 11px;display:flex;flex-direction:column;gap:6px}
+.ht-root .category-tiles.cat-scroll button{flex:0 0 calc(25% - 10px);scroll-snap-align:start}
+.ht-root .category-tiles button{height:72px;background:#e7ece0;border-radius:12px;padding:8px 5px;display:flex;flex-direction:column;gap:6px}
 .ht-root .category-tiles span{font-family:Inter,Arial,sans-serif;color:#6b806d;font-size:11px;font-weight:700}
 .ht-root .category-tiles b{font-size:16px;color:#233d30}
+/* 四个字（含）以内的分类名单行显示，避免「徒步穿越」被拆成两行 */
+.ht-root .category-tiles b.name--fit{white-space:nowrap;font-size:13px;letter-spacing:-.2px}
+.ht-root .category-tiles.cat-scroll b.name--fit{font-size:12px;letter-spacing:0}
 .ht-root .a-list{margin-top:17px;padding-bottom:20px}
 
 /* ── B · 潮酷运动 ───────────────────────────────────────────────────────── */

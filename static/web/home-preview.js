@@ -105,7 +105,7 @@
   function templateCats(fallback){const names=(state.cats||[]).map(x=>String((x&&x.name)||'').trim()).filter(Boolean);return names.length?names:fallback;}
   function categoryTilesHtml(){
     const names=templateCats(['徒步','登山','露营','攀岩']),more=names.length>4?' cat-scroll':'';
-    return `<div class="category-tiles${more}">${names.map((x,i)=>`<button type="button" data-action="category" data-value="${esc(x)}"><span>${String(i+1).padStart(2,'0')}</span><b>${esc(x)}</b></button>`).join('')}</div>`;
+    return `<div class="category-tiles${more}">${names.map((x,i)=>`<button type="button" data-action="category" data-value="${esc(x)}"><span>${String(i+1).padStart(2,'0')}</span><b class="${[...x].length<=4?'name--fit':''}">${esc(x)}</b></button>`).join('')}</div>`;
   }
   function categoryPillsHtml(){
     const names=templateCats(['徒步','攀岩','飞拉达','越野']),more=names.length>4?' cat-scroll':'';
