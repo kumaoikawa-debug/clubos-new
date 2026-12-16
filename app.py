@@ -12410,19 +12410,38 @@ def _gen_temp_password() -> str:
     alphabet='abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
     return ''.join(secrets.choice(alphabet) for _ in range(16))
 
-def _ensure_club_account(c, club_id:int, *, force_new:bool=False) -> dict:
+def _normalize_account_username(raw) -> str:
+    """把平台录入的账户名规范成登录用户名：去空白、转小写。
+       约定用手机号作账户名；登录接口也会 strip().lower()，保持一致。"""
+    return str(raw or '').strip().lower()
+
+def _club_account_username_taken(c, username:str, *, exclude_account_id:int=0) -> bool:
+    """账户名是否已被其它账号占用（排除指定账号自身，用于改名时跳过自己）。"""
+    return bool(c.execute('SELECT 1 FROM auth_accounts WHERE username=? AND id<>?',
+                          (username, exclude_account_id or 0)).fetchone())
+
+def _ensure_club_account(c, club_id:int, *, force_new:bool=False, username:str|None=None) -> dict:
     """确保俱乐部存在 role='club' 的后台账户。
        · 已存在且不强制重置 → 返回 {username, password:None}（不泄露旧密码）；
        · 首次开通 → 新建并返回一次性明文密码；
        · force_new=True（重置密码）→ 总是生成新密码并返回。
+       · username：平台指定的账户名（约定为手机号）。首次开通时采用；若与既有
+         账号冲突则回退 club{club_id}，保证唯一。已存在账户不在此处改名——
+         改名走 /api/platform/clubs/{id}/account 显式接口（避免审核时误改老账户）。
        返回结构：{'username','password'(可能 None),'created'(bool),'reset'(bool)}。"""
     acct=row(c.execute("SELECT * FROM auth_accounts WHERE role='club' AND club_id=? AND status='active'",(club_id,)))
     if acct and not force_new:
         return {'username':acct['username'],'password':None,'created':False,'reset':False}
-    pwd=_gen_temp_password();phash=hash_password(pwd);uname=f'club{club_id}'
+    desired=_normalize_account_username(username)
+    # 手机号作账户名：合法手机号（1 开头 11 位）优先；否则交给调用方校验后传入。
+    pwd=_gen_temp_password();phash=hash_password(pwd)
     if acct:
         c.execute('UPDATE auth_accounts SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',(phash,acct['id']))
         return {'username':acct['username'],'password':pwd,'created':False,'reset':True}
+    uname=desired or f'club{club_id}'
+    # 冲突处理：指定名被占用就退回 club{club_id}，再冲突加随机后缀。
+    if _club_account_username_taken(c,uname):
+        uname=f'club{club_id}'
     try:
         c.execute("INSERT INTO auth_accounts(username,password_hash,role,club_id,status) VALUES(?,?,?,?,?)",(uname,phash,'club',club_id,'active'))
     except IntegrityError:
@@ -12455,7 +12474,11 @@ def platform_club_status(club_id:int,payload:dict=Body(...)):
             c.execute("UPDATE club_ai_subscriptions SET status='active',updated_at=CURRENT_TIMESTAMP WHERE club_id=? AND status='paused'",(club_id,))
             # 2026-11-03 审核通过自动为俱乐部开通后台账户（role='club'），初始密码一次性
             # 返回给平台运营，由人工通过邮件/微信发给俱乐部（本系统不存明文密码，无法事后找回）。
-            account=_ensure_club_account(c,club_id)
+            # 2026-12-16 账户名约定用「联系人手机号」而非随机 club{id}：优先取平台指定的
+            # accountUsername，其次取俱乐部 contact_phone；被占用时 _ensure_club_account 会回退。
+            _club=row(c.execute('SELECT contact_phone FROM clubs WHERE id=?',(club_id,)))
+            _uname=str(payload.get('accountUsername') or '').strip() or (_club['contact_phone'] if _club else '') or ''
+            account=_ensure_club_account(c,club_id,username=_uname)
         elif status in {'disabled','rejected'}: c.execute("UPDATE club_ai_subscriptions SET status='paused',updated_at=CURRENT_TIMESTAMP WHERE club_id=? AND status='active'",(club_id,))
     res={'ok':True,'status':status}
     if account: res['account']=account
@@ -12469,6 +12492,51 @@ def platform_club_reset_password(club_id:int):
         if not c.execute('SELECT 1 FROM clubs WHERE id=?',(club_id,)).fetchone(): raise HTTPException(404,'俱乐部不存在')
         acc=_ensure_club_account(c,club_id,force_new=True)
     return {'ok':True,'account':acc}
+
+@app.patch('/api/platform/clubs/{club_id}/account')
+def platform_club_set_account(club_id:int,payload:dict=Body(...)):
+    """平台手动修改俱乐部后台账户名与密码（约定账户名=联系人手机号）。
+       · username 可选：改账户名，须全局唯一（排除本账号），规范化去空格/转小写；
+       · password 可选：改密码，须 ≥14 位，明文仅在本次返回供运营转发；
+       · 两项都不传视为无操作（400）。账户不存在则一并创建。
+       仅 platform 角色可达（安全层 /api/platform/ 默认规则），且只作用于该俱乐部的
+       role='club' 账户，绝不触碰平台/员工/会员账号。"""
+    raw_uname=payload.get('username')
+    raw_pwd=payload.get('password')
+    has_uname=raw_uname is not None and str(raw_uname).strip()!=''
+    has_pwd=raw_pwd is not None and str(raw_pwd)!=''
+    if not has_uname and not has_pwd: raise HTTPException(400,'没有可更新的字段')
+    uname=_normalize_account_username(raw_uname) if has_uname else None
+    if has_uname and len(uname)>64: raise HTTPException(400,'账户名过长（最多 64 字符）')
+    if has_pwd and len(str(raw_pwd))<14: raise HTTPException(400,'新密码至少 14 位')
+    with conn() as c:
+        if not c.execute('SELECT 1 FROM clubs WHERE id=?',(club_id,)).fetchone(): raise HTTPException(404,'俱乐部不存在')
+        acc=row(c.execute("SELECT * FROM auth_accounts WHERE role='club' AND club_id=? AND status='active'",(club_id,)))
+        if not acc:
+            # 老俱乐部可能还没建账户，按规则补建（账户名优先用本次指定值 / 联系人手机号）。
+            _club=row(c.execute('SELECT contact_phone FROM clubs WHERE id=?',(club_id,)))
+            built=_ensure_club_account(c,club_id,username=uname or (_club['contact_phone'] if _club else ''))
+            acc=row(c.execute("SELECT * FROM auth_accounts WHERE role='club' AND club_id=? AND status='active'",(club_id,)))
+            out_password=built['password']
+            out_username=acc['username']
+            # 若本次同时要求改名/改密，补齐
+            if has_uname and out_username!=uname:
+                if _club_account_username_taken(c,uname,exclude_account_id=acc['id']): raise HTTPException(409,'登录账号已被占用')
+                c.execute('UPDATE auth_accounts SET username=? WHERE id=?',(uname,acc['id']));out_username=uname
+            if has_pwd:
+                c.execute('UPDATE auth_accounts SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',(hash_password(str(raw_pwd)),acc['id']))
+                out_password=str(raw_pwd)
+            return {'ok':True,'account':{'username':out_username,'password':out_password,'created':built['created']}}
+        # 已存在账户：只改本次明确要求的字段
+        out_username=acc['username']; out_password=None
+        if has_uname and uname!=acc['username']:
+            if _club_account_username_taken(c,uname,exclude_account_id=acc['id']): raise HTTPException(409,'登录账号已被占用')
+            c.execute('UPDATE auth_accounts SET username=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',(uname,acc['id']))
+            out_username=uname
+        if has_pwd:
+            out_password=str(raw_pwd)
+            c.execute('UPDATE auth_accounts SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',(hash_password(out_password),acc['id']))
+        return {'ok':True,'account':{'username':out_username,'password':out_password,'created':False}}
 
 @app.patch('/api/platform/clubs/{club_id}')
 def platform_club_update(club_id:int,payload:dict=Body(...)):

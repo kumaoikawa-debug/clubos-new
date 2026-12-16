@@ -88,13 +88,16 @@ function openApplicationReview(id){
   const row=(k,v)=>`<div style="display:flex;gap:12px;padding:7px 0;border-bottom:1px dashed #e3ebe6"><span style="width:80px;flex:none;color:#6b7f76;font-size:12px;padding-top:1px">${k}</span><span style="flex:1;min-width:0;word-break:break-all">${v||'—'}</span></div>`;
   const ov=uxDialog({title:'入驻申请审核',desc:`申请编号 #${x.id} · ${x.source==='website'?'官网申请':'平台新增'}`,wide:true,
     body:`<div style="font-size:13px">${row('俱乐部名称',esc(x.name))}${row('联系人',esc(x.contact_name))}${row('手机号',esc(x.contact_phone))}${row('邮箱',esc(x.contact_email))}${row('主营城市',esc(x.city))}${row('申请说明',esc(x.application_note))}${row('申请时间',esc(String(x.created_at||'').slice(0,16).replace('T',' ')))}</div>
+      <div class="ux-field" style="margin-top:14px"><label for="rvAcct">后台登录账户名 <em>*</em></label><input id="rvAcct" type="text" value="${esc(x.contact_phone||'')}" placeholder="约定用联系人手机号作账户名" autocomplete="off"><small>默认取联系人手机号，可手动修改；该名称用于老板登录后台，通过后仍可在俱乐部明细里改。</small></div>
       <div class="notice" style="margin-top:12px">通过后自动开通<strong>体验套餐</strong>：100 积分 · 3 天体验期 · 无装备折扣 / 无装备积分抵用 · 仅基础功能。之后可在「套餐」里为它升级正式套餐；账户密码与使用说明将发送到上面填写的邮箱。</div>`,
     foot:`<button class="btn ghost" type="button" data-act="reject">拒绝</button><button class="btn secondary" type="button" data-act="approve">通过并开通体验</button>`});
   ov.querySelector('[data-act="reject"]').onclick=()=>{ov.uxClose();clubStatus(x.id,'rejected')};
   ov.querySelector('[data-act="approve"]').onclick=async ev=>{
+    const acct=(ov.querySelector('#rvAcct')?.value||'').trim();
+    if(!acct){showAlert({title:'请填写账户名',message:'后台登录账户名不能为空，约定用联系人手机号。'});return}
     const btn=ev.currentTarget;btn.disabled=true;btn.textContent='开通中…';
     try{
-      const r=await api(`/api/platform/clubs/${x.id}/status`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'active',assignTrial:true})});
+      const r=await api(`/api/platform/clubs/${x.id}/status`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'active',assignTrial:true,accountUsername:acct})});
       ov.uxClose();loadClubs();dash();
       if(r&&r.account&&r.account.password){showClubCredentials(x.name,r.account)}else{toast('已通过审核，体验套餐已开通（3 天期 · 100 积分）')}
     }catch(e){btn.disabled=false;btn.textContent='通过并开通体验';showAlert({title:'审核通过失败',message:e.message})}
@@ -106,11 +109,13 @@ function openApplicationReview(id){
 function openClubDetail(id){
   const x=(window.__platClubs||[]).find(v=>v.id===id);if(!x)return;
   const row=(k,v)=>`<div style="display:flex;gap:12px;padding:7px 0;border-bottom:1px dashed #e3ebe6"><span style="width:84px;flex:none;color:#6b7f76;font-size:12px;padding-top:1px">${k}</span><span style="flex:1;min-width:0;word-break:break-all">${v||'—'}</span></div>`;
+  const acctRow=row('登录账户（账户号）',`${esc(x.account_username||'—')} <button type="button" class="btn ghost sm" data-act="account" style="margin-left:6px">修改账户名/密码</button>`);
   const ov=uxDialog({title:'俱乐部明细',desc:`#${x.id} · ${x.source==='website'?'官网申请':'平台新增'}`,wide:true,
-    body:`<div style="font-size:13px">${row('俱乐部名称',esc(x.name))}${row('状态',esc(enumCn(x.status)))}${row('套餐',esc((x.subscription_plan==='trial'?'体验':(x.subscription_plan||x.plan||'—')))+' / '+enumCn(x.subscription_status,'未开通'))}${row('登录账户（账户号）',esc(x.account_username||'—'))}${row('公司名称',esc(x.company_name))}${row('法人',esc(x.legal_person))}${row('公司地址',esc(x.company_address))}${row('联系人',esc(x.contact_name))}${row('手机号',esc(x.contact_phone))}${row('邮箱',esc(x.contact_email))}${row('主营城市',esc(x.city))}${row('后台密码','••••••••（忘记密码时点「重置并发送密码」生成新密码）')}${row('申请说明',esc(x.application_note))}${row('申请时间',esc(String(x.created_at||'').slice(0,16).replace('T',' ')))}${row('审核时间',esc(String(x.reviewed_at||'').slice(0,16).replace('T',' ')||'—'))}${row('审核人',esc(x.reviewed_by||'—'))}${x.disabled_reason?row('停用/拒绝原因',esc(x.disabled_reason)):''}</div>`,
+    body:`<div style="font-size:13px">${row('俱乐部名称',esc(x.name))}${row('状态',esc(enumCn(x.status)))}${row('套餐',esc((x.subscription_plan==='trial'?'体验':(x.subscription_plan||x.plan||'—')))+' / '+enumCn(x.subscription_status,'未开通'))}${acctRow}${row('公司名称',esc(x.company_name))}${row('法人',esc(x.legal_person))}${row('公司地址',esc(x.company_address))}${row('联系人',esc(x.contact_name))}${row('手机号',esc(x.contact_phone))}${row('邮箱',esc(x.contact_email))}${row('主营城市',esc(x.city))}${row('后台密码','••••••••（忘记密码时点「修改账户名/密码」或下方「重置并发送密码」重新生成）')}${row('申请说明',esc(x.application_note))}${row('申请时间',esc(String(x.created_at||'').slice(0,16).replace('T',' ')))}${row('审核时间',esc(String(x.reviewed_at||'').slice(0,16).replace('T',' ')||'—'))}${row('审核人',esc(x.reviewed_by||'—'))}${x.disabled_reason?row('停用/拒绝原因',esc(x.disabled_reason)):''}</div>`,
     foot:`<button class="btn ghost" type="button" data-act="edit">编辑资料</button><button class="btn ghost" type="button" data-act="reset">重置并发送密码</button><button class="btn" type="button" data-act="close">关闭</button>`});
   ov.querySelector('[data-act="close"]').onclick=()=>ov.uxClose();
   ov.querySelector('[data-act="edit"]').onclick=()=>{ov.uxClose();editClubProfile(x.id);};
+  ov.querySelector('[data-act="account"]').onclick=()=>{ov.uxClose();editClubAccount(x.id);};
   ov.querySelector('[data-act="reset"]').onclick=async ev=>{
     const btn=ev.currentTarget;btn.disabled=true;btn.textContent='处理中…';
     try{
@@ -119,6 +124,29 @@ function openClubDetail(id){
       showClubCredentials(x.name,r.account);
     }catch(e){btn.disabled=false;btn.textContent='重置并发送密码';showAlert({title:'重置失败',message:e.message})}
   };
+}
+
+/* 平台手动修改俱乐部后台账户名 / 密码（2026-12-16）：账户名约定用联系人手机号，
+   平台运营可随时改为指定账户名、并可同时设置新密码；任一字段留空表示不改该项。
+   走统一 api() 写操作层；改密后后端返回明文密码供运营转发（系统不存明文）。 */
+async function editClubAccount(id){
+  const x=(window.__platClubs||[]).find(v=>v.id===id);if(!x)return;
+  const v=await showForm({title:'修改俱乐部后台账户',desc:`#${x.id} · ${esc(x.name)}`,submitText:'保存',
+    fields:[
+      {name:'username',label:'登录账户名（约定用手机号）',value:x.account_username||x.contact_phone||'',required:true,help:'留空不改；系统会检查全局唯一，改后老板须用新账户名登录'},
+      {name:'password',label:'新密码（≥14 位；留空不改）',value:'',type:'password',help:'改密码后请把新密码转发给俱乐部；系统不存明文，忘记只能重置'}
+    ]});
+  if(!v)return;
+  const body={};
+  if(v.username&&String(v.username).trim())body.username=String(v.username).trim();
+  if(v.password&&String(v.password)!=='')body.password=String(v.password);
+  if(!body.username&&!body.password){toast('未填写任何修改');return}
+  if(body.password&&body.password.length<14){showAlert({title:'密码太短',message:'新密码至少 14 位。'});return}
+  try{
+    const r=await api(`/api/platform/clubs/${id}/account`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    loadClubs();toast('账户已更新');
+    if(r&&r.account&&r.account.password){showClubCredentials(x.name,r.account)}else{openClubDetail(id)}
+  }catch(e){showAlert({title:'修改失败',message:e.message})}
 }
 
 /* 编辑俱乐部企业资料与基础信息（2026-11-03）：平台运营补录公司名称/法人/地址等。
