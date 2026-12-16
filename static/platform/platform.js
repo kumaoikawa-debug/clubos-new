@@ -147,7 +147,10 @@ async function editClubProfile(id){
    展示给平台运营，并提供「复制全部（含发送模板）」按钮 —— 由人工通过邮件/微信发给俱乐部。 */
 function showClubCredentials(name,account){
   if(!account)return;
-  const link=location.origin+'/';
+  /* 后台链接必须带上当前 sharecode：托管网关对首次访问强制校验 sharecode，
+     裸链（location.origin+'/'）在新浏览器/新设备首次打开会直接 403，老板拿不到登录页。 */
+  const sc=new URLSearchParams(location.search).get('sharecode');
+  const link=location.origin+'/'+(sc?('?sharecode='+encodeURIComponent(sc)):'');
   const tpl=`【ClubOS 后台账户开通通知】\n俱乐部：${name}\n后台地址：${link}\n登录账号：${account.username}\n初始密码：${account.password}\n（首次登录后请尽快修改密码）`;
   const ov=uxDialog({title:'俱乐部后台账户凭证',desc:'请通过邮件 / 微信发送给俱乐部联系人',wide:true,
     body:`<div style="background:#f1f6ee;border:1px solid #dcebdd;border-radius:12px;padding:16px;font-size:14px;line-height:2">
