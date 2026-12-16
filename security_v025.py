@@ -136,10 +136,23 @@ def install_tables() -> None:
             except Exception as e:
                 print(f'[security] 平台管理员账户已存在或创建失败：{e}',flush=True)
 
+_FALLBACK_SIGNING_KEY = 'clubos-stateless-session-fallback-key-2026'
+
+
 def _signing_key() -> bytes:
-    """无状态会话签名密钥：优先用部署环境变量，未配置时用内置常量。
-    签发与验证走同一个函数，因此即使托管沙箱不注入环境变量也自洽。"""
-    return os.getenv('CLUBOS_AUTH_SIGNING_KEY', 'clubos-stateless-session-fallback-key-2026').encode()
+    """签发统一用内置常量：托管沙箱可能有多个 worker，环境变量注入不一致会导致
+    一个 worker 签发、另一个验签时密钥不匹配。固定密钥保证跨 worker 自洽。"""
+    return _FALLBACK_SIGNING_KEY.encode()
+
+
+def _verify_keys() -> list[bytes]:
+    """验签候选密钥：内置常量 + 环境变量（若配置）。
+    兼容历史上用环境变量密钥签发的 token，也能验本固定密钥签发的 token。"""
+    keys = [_FALLBACK_SIGNING_KEY.encode()]
+    ek = os.getenv('CLUBOS_AUTH_SIGNING_KEY', '').encode()
+    if ek and ek != keys[0]:
+        keys.append(ek)
+    return keys
 
 
 def _b64e(raw: bytes) -> str:
@@ -162,8 +175,8 @@ def issue_stateless_token(account_id: int, expires_at: int, csrf: str) -> str:
 def verify_stateless_token(token: str) -> dict | None:
     try:
         payload, sig = token.split('.', 1)
-        expected = _b64e(hmac.new(_signing_key(), payload.encode(), hashlib.sha256).digest())
-        if not hmac.compare_digest(sig, expected):
+        if not any(hmac.compare_digest(sig, _b64e(hmac.new(k, payload.encode(), hashlib.sha256).digest()))
+                   for k in _verify_keys()):
             return None
         data = json.loads(_b64d(payload))
         if data.get('v') != 1 or int(data.get('exp', 0)) <= int(time.time()):
