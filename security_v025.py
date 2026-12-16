@@ -586,7 +586,9 @@ async def _authorize_shared(request: Request, strict: bool) -> dict | None:
         if origin and origin.rstrip('/')!=os.getenv('CLUBOS_PUBLIC_BASE_URL','').rstrip('/'):
             _forbidden('untrusted origin')
     role = identity['role']
-    if path=='/api/auth/me': return identity
+    # 自助改密：已登录的任意角色（club/leader/platform/member）都允许改自己的密码。
+    # 端点内部只作用于 get_identity() 解析出的当前账号 ID，不信任请求体里的身份字段。
+    if path in ('/api/auth/me','/api/auth/change-password'): return identity
     if path.startswith('/api/platform/'):
         if role!='platform': _forbidden()
         data={}

@@ -192,6 +192,42 @@ def auth_logout(request:Request):
     response.delete_cookie('clubos_csrf',path='/')
     return response
 
+@app.post('/api/auth/change-password')
+def change_own_password(request:Request,payload:dict=Body(...)):
+    """自助修改当前登录账户的密码（俱乐部老板/员工、平台、领队、会员通用）。
+
+    - 真实登录态：必须校验当前密码，防止会话被劫持后改密。
+    - 内测免登录（CLUBOS_TEST_OPEN=1）：没有真实会话，允许直接设置密码，
+      便于老板在启用登录门之前先把密码设好 —— 此时 demo 标识为 True。
+    改密后撤销该账号的其它 DB 会话；无状态签名 token 不受影响，当前使用不中断。
+    """
+    from security_v025 import TEST_OPEN, test_open_identity, verify_password
+    ident,_=get_identity(request)
+    demo=False
+    if not ident and TEST_OPEN:
+        ident=test_open_identity()
+        demo=bool(ident)
+    if not ident or not ident.get('id'):
+        raise HTTPException(401,'authentication required')
+    old=str(payload.get('oldPassword') or '')
+    new=str(payload.get('newPassword') or '')
+    if len(new)<14:raise HTTPException(400,'新密码至少 14 位')
+    if not demo and not verify_password(old,ident.get('password_hash') or ''):
+        raise HTTPException(400,'当前密码不正确')
+    if new==old:raise HTTPException(400,'新密码不能与当前密码相同')
+    try:ph=hash_password(new)
+    except ValueError as e:raise HTTPException(400,str(e))
+    with conn() as c:
+        acc=row(c.execute('SELECT id,password_hash FROM auth_accounts WHERE id=? AND status="active"',(ident['id'],)))
+        if not acc:raise HTTPException(401,'authentication required')
+        # 真实登录态下二次核验以库内最新哈希为准（身份对象可能来自无状态 token、略旧）
+        if not demo and not verify_password(old,acc['password_hash']):
+            raise HTTPException(400,'当前密码不正确')
+        if new==old:raise HTTPException(400,'新密码不能与当前密码相同')
+        c.execute('UPDATE auth_accounts SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',(ph,acc['id']))
+        c.execute('UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=? AND revoked_at IS NULL',(acc['id'],))
+    return {'ok':True}
+
 class _RevalidateStatic(StaticFiles):
     """静态资源强制协商缓存：响应带 Cache-Control: no-cache，浏览器每次都带 ETag
     回源验证，文件没变就 304（不费流量，变了立刻生效）。

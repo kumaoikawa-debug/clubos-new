@@ -4495,7 +4495,7 @@ const SET_TAB_LOAD={brand:()=>loadSettings(),
   pay:async()=>{await loadPayAccount()},
   mpinfo:async()=>{await loadMpInfo()},
   mpstaff:async()=>{await loadMpStaffTab()},
-  mpset:async()=>{await loadMpSettings()},modsw:async()=>{await loadModSw()}};
+  mpset:async()=>{await loadMpSettings()},modsw:async()=>{await loadModSw()},security:async()=>{await loadAccountSecurity()}};
 /* 2026-11-16：原顶栏「业务介绍」入口并入「经营业态开关」页内子 tab。
    内容卡片、DOM id、渲染与保存函数全部不变；仅切换入口位置。
    记住上次子页，从其它视图返回设置时仍停在原处（与原来的独立 tab 体验一致）。 */
@@ -4515,7 +4515,7 @@ window.setTab=async name=>{
   if(!SET_TAB_LOAD[name])name='brand';
   SETTINGS_TAB=name;
   document.querySelectorAll('#setTabs .set-tab').forEach(b=>b.classList.toggle('active',b.getAttribute('onclick')===`setTab('${name}')`));
-  ['brand','leaders','modsw','home','cprofile','credits','pay','mpinfo','mpstaff','mpset'].forEach(p=>{
+  ['brand','leaders','modsw','home','cprofile','credits','pay','mpinfo','mpstaff','mpset','security'].forEach(p=>{
     const el=document.getElementById('pane-'+p);
     if(el)el.style.display=p===name?'':'none';
   });
@@ -4575,6 +4575,43 @@ async function saveClubSettings(){
     if(tip)tip.textContent='已保存 ✓';
     toast('俱乐部设置已保存，顶栏与 C 端门面已同步');
   }catch(e){showAlert({title:'保存失败',message:e.message||'请重试'})}
+}
+/* ── 账号安全：自助修改后台登录密码（2026-12-16）──────────────────────
+   老板/员工登录后在这里改自己的登录密码。旧密码必填（内测免登录模式可留空，
+   后端会据 CLUBOS_TEST_OPEN 放行）；新密码 ≥14 位、两次一致。走统一 api() 写层。 */
+async function loadAccountSecurity(){
+  const box=$('#securityBody');if(!box)return;
+  let me={};try{me=await api('/api/auth/me',{cache:'no-store'})}catch(e){}
+  box.innerHTML=`
+  <div class="card section">
+    <div class="panel-title"><div><h3>修改登录密码</h3><div class="sub">修改的是当前正在使用的这个后台登录账号。改完其它设备的登录会被撤销，需要用新密码重新登录。</div></div><span class="tag">${esc(me.username||'')}</span></div>
+    <div style="max-width:520px">
+      <label style="display:block"><span class="sub">当前登录账号</span><div style="margin-top:4px;padding:9px 0;font-weight:600">${esc(me.username||'—')}</div></label>
+      <label style="display:block"><span class="sub">显示名称</span><div style="margin-top:4px;padding:9px 0">${esc(me.displayName||me.username||'—')}</div></label>
+      <label style="display:block;margin-top:12px"><span class="sub">当前密码<span id="pwdOldHint"></span></span><input id="pwdOld" type="password" autocomplete="current-password" style="width:100%;margin-top:4px" placeholder="请输入当前登录密码"></label>
+      <label style="display:block;margin-top:12px"><span class="sub">新密码（至少 14 位）</span><input id="pwdNew" type="password" autocomplete="new-password" style="width:100%;margin-top:4px" placeholder="至少 14 位"></label>
+      <label style="display:block;margin-top:12px"><span class="sub">确认新密码</span><input id="pwdNew2" type="password" autocomplete="new-password" style="width:100%;margin-top:4px" placeholder="再输入一次新密码"></label>
+      <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn" type="button" onclick="saveOwnPassword()">修改密码</button>
+        <span class="sub" id="pwdSaveTip"></span>
+      </div>
+      <div class="notice section" style="margin-top:16px">系统不保存明文密码。忘记密码无法找回，请牢记新密码；如需重置可联系总平台。</div>
+    </div>
+  </div>`;
+  const hint=$('#pwdOldHint');if(hint)hint.textContent='（内测免登录模式下可留空）';
+}
+async function saveOwnPassword(){
+  const tip=$('#pwdSaveTip');if(tip)tip.textContent='';
+  const old=($('#pwdOld')?.value||'').trim(),nw=$('#pwdNew')?.value||'',nw2=$('#pwdNew2')?.value||'';
+  if(nw.length<14){toast('新密码至少 14 位');return}
+  if(nw!==nw2){toast('两次输入的新密码不一致');return}
+  if(nw===old){toast('新密码不能与当前密码相同');return}
+  try{
+    await api('/api/auth/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oldPassword:old,newPassword:nw})});
+    ['#pwdOld','#pwdNew','#pwdNew2'].forEach(s=>{const el=$(s);if(el)el.value=''});
+    if(tip)tip.textContent='已修改 ✓';
+    toast('密码已修改，请用新密码重新登录');
+  }catch(e){showAlert({title:'修改失败',message:e.message||'请确认当前密码是否正确'})}
 }
 async function uploadClubLogo(input){
   const f=input.files&&input.files[0];if(!f)return;
