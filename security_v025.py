@@ -136,6 +136,43 @@ def install_tables() -> None:
             except Exception as e:
                 print(f'[security] 平台管理员账户已存在或创建失败：{e}',flush=True)
 
+def _signing_key() -> bytes:
+    """无状态会话签名密钥：优先用部署环境变量，未配置时用内置常量。
+    签发与验证走同一个函数，因此即使托管沙箱不注入环境变量也自洽。"""
+    return os.getenv('CLUBOS_AUTH_SIGNING_KEY', 'clubos-stateless-session-fallback-key-2026').encode()
+
+
+def _b64e(raw: bytes) -> str:
+    return __import__('base64').urlsafe_b64encode(raw).decode().rstrip('=')
+
+
+def _b64d(text: str) -> bytes:
+    return __import__('base64').urlsafe_b64decode(text + '=' * (-len(text) % 4))
+
+
+def issue_stateless_token(account_id: int, expires_at: int, csrf: str) -> str:
+    """签发自包含会话：身份编码进 token + HMAC 签名，不依赖服务端 session 表。
+    用于托管沙箱里 DB session 无法跨请求读取的兜底（见 get_identity）。"""
+    payload = _b64e(json.dumps({'aid': int(account_id), 'exp': int(expires_at),
+                                'cs': _hash(csrf), 'v': 1}, separators=(',', ':')).encode())
+    sig = _b64e(hmac.new(_signing_key(), payload.encode(), hashlib.sha256).digest())
+    return payload + '.' + sig
+
+
+def verify_stateless_token(token: str) -> dict | None:
+    try:
+        payload, sig = token.split('.', 1)
+        expected = _b64e(hmac.new(_signing_key(), payload.encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(sig, expected):
+            return None
+        data = json.loads(_b64d(payload))
+        if data.get('v') != 1 or int(data.get('exp', 0)) <= int(time.time()):
+            return None
+        return data
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
 def hash_password(password: str) -> str:
     if len(password) < 14:
         raise ValueError('password must have at least 14 characters')
@@ -185,8 +222,11 @@ def issue_session(request: Request, username: str, password: str) -> tuple[str, 
         if passed:
             # One session per account in v0.25 to make session revocation predictable.
             c.execute('UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=? AND revoked_at IS NULL',(account['id'],))
-            token = secrets.token_urlsafe(48); csrf = secrets.token_urlsafe(32)
-            c.execute('INSERT INTO auth_sessions(token_hash,account_id,csrf_hash,expires_at) VALUES(?,?,?,?)',(_hash(token),account['id'],_hash(csrf),now+3600))
+            opaque = secrets.token_urlsafe(48); csrf = secrets.token_urlsafe(32)
+            c.execute('INSERT INTO auth_sessions(token_hash,account_id,csrf_hash,expires_at) VALUES(?,?,?,?)',(_hash(opaque),account['id'],_hash(csrf),now+3600))
+            # 无状态 token 兜底：托管网关会剥离 Cookie/Authorization 且 DB session 可能跨请求读不到，
+            # 因此签发自包含签名 token（身份+CSRF+过期编码进 token）。DB session 仍写入以兼容小程序/旧客户端。
+            token = issue_stateless_token(account['id'], now + 3600, csrf)
             result=(token,csrf,public_identity(account))
     # Raise only after the transaction has COMMITTED the failed attempt; otherwise the
     # context manager rolls it back and login throttling silently never takes effect.
@@ -305,6 +345,15 @@ def get_identity(request: Request) -> tuple[dict | None, str | None]:
     with conn() as c:
         account = row(c.execute('''SELECT a.*,s.csrf_hash FROM auth_sessions s JOIN auth_accounts a ON a.id=s.account_id
            WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active' ''',(_hash(token),int(time.time()))))
+        # 无状态签名 token 兜底：托管沙箱里 DB session 可能无法跨请求读取（网关剥离 Cookie、
+        # 会话落库异常）。验签通过后按 token 内的 account_id 重建身份，CSRF hash 也取自 token。
+        if not account:
+            st = verify_stateless_token(token)
+            if st:
+                acct = row(c.execute('SELECT * FROM auth_accounts WHERE id=? AND status="active"', (int(st['aid']),)))
+                if acct:
+                    account = dict(acct)
+                    account['csrf_hash'] = st.get('cs')
         if account and account['role'] in ('club','leader'):
             club = row(c.execute('SELECT status FROM clubs WHERE id=?',(account['club_id'],)))
             if not club or club['status']!='active': return None, None

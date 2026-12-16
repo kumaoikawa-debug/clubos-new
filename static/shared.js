@@ -203,12 +203,20 @@ async function api(url,opt={}){
     if(isWrite)_writeBegin();
     try{
       opt.headers=new Headers(opt.headers||{});
+      /* 托管网关会剥离 Cookie/Authorization，会话靠无状态 token 穿透：从 localStorage
+         读出登录后保存的签名 token，用 X-ClubOS-Token 头携带（小程序同款载体）。 */
+      let _tok='';try{_tok=localStorage.getItem('clubos_token')||''}catch(e){}
+      if(_tok&&!opt.headers.has('X-ClubOS-Token'))opt.headers.set('X-ClubOS-Token',_tok);
       if(!['GET','HEAD'].includes((opt.method||'GET').toUpperCase())){
         const csrf=clubosCookie('clubos_csrf');if(csrf)opt.headers.set('X-ClubOS-CSRF',decodeURIComponent(csrf));
       }
       const r=await fetch(url,{credentials:'same-origin',...opt});
       let d;try{d=await r.json()}catch{d={}}
-      if(r.status===401 && location.pathname!='/login'){location.href='/login';throw new Error('请先登录')}
+      /* 401 回登录页必须保留 sharecode，否则网关对新会话直接 403，老板被挡在登录页外。 */
+      if(r.status===401 && location.pathname!='/login'){
+        const _sc=new URLSearchParams(location.search).get('sharecode');
+        location.href='/login'+(_sc?('?sharecode='+encodeURIComponent(_sc)):'');try{localStorage.removeItem('clubos_token')}catch(e){};throw new Error('请先登录')
+      }
       if(!r.ok)throw new Error(apiErrorText(d&&d.detail,r.status));return d
     }finally{if(isWrite)_writeEnd()}
   })();
@@ -1618,7 +1626,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   /* 定位交给 CSS（.logout-fab）：C 端底部有一条固定 tab bar，按钮浮在右下角会把
      第 4 个 tab「订单」整块盖住、那个入口点不到。有 tab bar 时按钮上移，并给页面留出底部空间。 */
   button.className='btn ghost logout-fab';
-  button.onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'})}finally{location.href='/login'}};
+  button.onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'})}finally{try{localStorage.removeItem('clubos_token')}catch(e){};const _sc=new URLSearchParams(location.search).get('sharecode');location.href='/login'+(_sc?('?sharecode='+encodeURIComponent(_sc)):'')}};
   document.body.appendChild(button);
   if(document.querySelector('.web-nav'))document.body.classList.add('has-webbar');
 });
