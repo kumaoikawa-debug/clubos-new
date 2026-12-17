@@ -1577,27 +1577,113 @@ async function openContentAsset(assetId){
    老板的新逻辑：俱乐部管理人员直接输入关键活动信息（名称/日期/地点/规模）+ 现场照片 + 基础文案，
    系统就自动生成回顾图文，不必先在系统里建一场「已结束的活动」。
    素材门槛不变（至少 1 张现场照片或 1 段现场记录）——回顾只写真事。 */
+/* 活动回顾表单 UI/UX 重做（2026-12-17）：分区引导 + 两列字段 + 拖拽缩略图上传。
+   保留全部字段 id 与 genRecap 的读取契约（#recapFiles.files / 各 input.value）。
+   样式统一用 #recapBody 前缀内联注入，压过四端共用的 subpage-apple.css，不动共用文件。 */
 function renderRecapPanel(){
   const host=$('#recapBody');if(!host)return;
   host.innerHTML=`
-    
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;max-width:760px">
-      <div><div class="sub" style="margin-bottom:4px">活动名称 *</div><input id="recapTitle" style="width:100%;padding:8px 10px" placeholder="例如：神农架三天两夜徒步"></div>
-      <div><div class="sub" style="margin-bottom:4px">活动日期</div><input id="recapDate" style="width:100%;padding:8px 10px" placeholder="例如：2026年10月2日—4日"></div>
-      <div><div class="sub" style="margin-bottom:4px">活动地点</div><input id="recapLoc" style="width:100%;padding:8px 10px" placeholder="例如：湖北神农架"></div>
-      <div><div class="sub" style="margin-bottom:4px">活动规模</div><input id="recapScale" style="width:100%;padding:8px 10px" placeholder="例如：12 人小队"></div>
-    </div>
-    <div style="margin-top:12px"><div class="sub" style="margin-bottom:4px">现场照片</div>
-    <input type="file" id="recapFiles" multiple accept="image/*,.heic,.heif,.bmp,.gif,.tif,.tiff,.avif"></div>
-    <div style="margin-top:12px"><div class="sub" style="margin-bottom:4px">基础文案 / 领队记录</div>
-    <textarea id="recapNote" rows="4" style="width:100%;max-width:680px;padding:8px 10px" placeholder="例如：12 个人全员登顶，山顶风大但出了太阳；下山路上有人扭了脚踝已处理；晚饭火锅全员到齐……"></textarea></div>
-    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <button class="btn secondary" id="recapGo">智能生成活动回顾</button>
-      <button class="btn secondary" id="recapRetypeset" style="display:none">换一版排版（用同一批照片）</button>
-      <span class="sub" id="recapHint"></span>
+    <style>
+      #recapBody .rc{max-width:880px}
+      #recapBody .rc-head{display:flex;gap:12px;align-items:flex-start;padding:2px 2px 16px;margin-bottom:18px;border-bottom:1px solid rgba(60,60,67,.10)}
+      #recapBody .rc-head__ic{width:38px;height:38px;flex:0 0 38px;border-radius:11px;display:grid;place-items:center;background:linear-gradient(135deg,#1f6f4a,#2f9e6e);color:#fff;font-size:19px;box-shadow:0 4px 12px rgba(31,111,74,.22)}
+      #recapBody .rc-head__t{font-size:16px;font-weight:700;color:var(--ap-ink,#1d1d1f);line-height:1.4}
+      #recapBody .rc-head__s{font-size:12.5px;color:var(--muted,#6b6b70);margin-top:3px;line-height:1.5}
+      #recapBody .rc-sec{margin-bottom:20px}
+      #recapBody .rc-sec__hd{display:flex;align-items:center;gap:9px;margin-bottom:12px;flex-wrap:wrap}
+      #recapBody .recap-step{width:22px;height:22px;flex:0 0 22px;border-radius:50%;display:grid;place-items:center;background:#e8f3ec;color:#1f6f4a;font-size:12px;font-weight:800}
+      #recapBody .rc-sec__hd strong{font-size:13.5px;color:var(--ap-ink,#1d1d1f)}
+      #recapBody .rc-sec__note{font-size:11.5px;color:var(--muted,#8a8a90)}
+      #recapBody .rc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
+      #recapBody .rc-f{display:block;min-width:0}
+      #recapBody .rc-f>span{display:block;font-size:12.5px;font-weight:600;color:#3a3a3f;margin-bottom:6px}
+      #recapBody .rc-f b{color:#c0392b}
+      #recapBody .rc-f em{font-style:normal;font-weight:400;color:var(--muted,#909095);margin-left:5px;font-size:11.5px}
+      #recapBody .rc-f input,#recapBody .rc-f textarea{width:100%;box-sizing:border-box;padding:10px 12px;font-size:13.5px;line-height:1.5;min-height:42px}
+      #recapBody .rc-f textarea{min-height:96px;resize:vertical;line-height:1.65}
+      #recapBody .rc-drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:132px;border:1.5px dashed #b9d8c6;border-radius:14px;background:linear-gradient(180deg,#f7fbf9,#f0f7f3);cursor:pointer;transition:border-color .18s,background .18s,transform .18s;text-align:center;padding:16px}
+      #recapBody .rc-drop:hover,#recapBody .rc-drop.is-over{border-color:#1f6f4a;background:#eaf5ee;transform:translateY(-1px)}
+      #recapBody .rc-drop input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+      #recapBody .rc-drop__ic{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#1f6f4a;font-size:26px;font-weight:300;box-shadow:0 2px 8px rgba(31,111,74,.12)}
+      #recapBody .rc-drop__t{font-size:13.5px;font-weight:600;color:#245c42}
+      #recapBody .rc-drop__s{font-size:11.5px;color:#6d8a79}
+      #recapBody .rc-thumbs{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+      #recapBody .rc-thumb{position:relative;width:88px;height:88px;border-radius:10px;overflow:hidden;background:#eef2ef;border:1px solid rgba(60,60,67,.10)}
+      #recapBody .rc-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+      #recapBody .rc-thumb__file{width:100%;height:100%;display:grid;place-items:center;font-size:26px}
+      #recapBody .rc-thumb__n{position:absolute;left:0;right:0;bottom:0;font-size:9.5px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.62));padding:10px 4px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+      #recapBody .rc-thumb__x{position:absolute;top:3px;right:3px;width:20px;height:20px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:14px;line-height:1;cursor:pointer;padding:0}
+      #recapBody .rc-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:4px}
+      #recapBody .rc-go{min-height:44px;padding:11px 26px;font-size:14.5px;box-shadow:0 4px 14px rgba(31,111,74,.24)}
+      #recapBody .rc-hint{font-size:12px;color:var(--muted,#6b6b70)}
+      @media(max-width:640px){#recapBody .rc-grid{grid-template-columns:1fr}}
+    </style>
+    <div class="rc">
+      <div class="rc-head">
+        <div class="rc-head__ic">✦</div>
+        <div><div class="rc-head__t">生成一篇活动回顾</div><div class="rc-head__s">填好活动信息、上传现场照片，智能会据此写出一篇真实的回顾图文，可直接预览、复制、下载。</div></div>
+      </div>
+      <div class="rc-sec">
+        <div class="rc-sec__hd"><span class="recap-step">1</span><strong>活动信息</strong><span class="rc-sec__note">除名称外都可留空，填得越准，回顾越贴合</span></div>
+        <div class="rc-grid">
+          <label class="rc-f"><span>活动名称 <b>*</b></span><input id="recapTitle" placeholder="例如：神农架三天两夜徒步"></label>
+          <label class="rc-f"><span>活动日期</span><input id="recapDate" placeholder="例如：2026 年 10 月 2 日—4 日"></label>
+          <label class="rc-f"><span>活动地点</span><input id="recapLoc" placeholder="例如：湖北神农架"></label>
+          <label class="rc-f"><span>活动规模</span><input id="recapScale" placeholder="例如：12 人小队"></label>
+        </div>
+      </div>
+      <div class="rc-sec">
+        <div class="rc-sec__hd"><span class="recap-step">2</span><strong>现场素材</strong><span class="rc-sec__note">至少 1 张照片或几句记录——回顾只写真事</span></div>
+        <div class="rc-drop" id="recapDrop" role="button" tabindex="0" aria-label="选择或拖放现场照片">
+          <input type="file" id="recapFiles" multiple accept="image/*,.heic,.heif,.bmp,.gif,.tif,.tiff,.avif">
+          <div class="rc-drop__ic">＋</div>
+          <div class="rc-drop__t">点击选择现场照片，或把照片拖到这里</div>
+          <div class="rc-drop__s">可一次选多张 · 支持 JPG / PNG / HEIC 等常见图片</div>
+        </div>
+        <div class="rc-thumbs" id="recapThumbs"></div>
+        <label class="rc-f" style="margin-top:14px"><span>现场记录 / 基础文案 <em>选填，但写几句生成效果更好</em></span>
+          <textarea id="recapNote" rows="4" placeholder="例如：12 个人全员登顶，山顶风大但出了太阳；下山路上有人扭了脚踝已处理；晚饭火锅全员到齐……"></textarea></label>
+      </div>
+      <div class="rc-foot">
+        <div class="rc-sec__hd" style="margin-bottom:8px"><span class="recap-step">3</span><strong>生成回顾</strong><span class="rc-sec__note">确认无误后开始，约需 1–2 分钟</span></div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <button class="btn rc-go" id="recapGo">✦ 智能生成活动回顾</button>
+          <button class="btn secondary" id="recapRetypeset" style="display:none">换一版排版（用同一批照片）</button>
+          <span class="rc-hint" id="recapHint"></span>
+        </div>
+      </div>
     </div>`;
-  const fi=$('#recapFiles');
-  fi.onchange=()=>{$('#recapHint').textContent=fi.files.length?`已选 ${fi.files.length} 张照片`:''};
+  /* 多批累加：选完一批再拖一批不互相顶掉；每张缩略图可单独移除；始终同步回 #recapFiles.files */
+  const fi=$('#recapFiles'),drop=$('#recapDrop'),thumbs=$('#recapThumbs'),hint=$('#recapHint');
+  let files=[],urls=[];
+  const fkey=f=>f.name+'|'+f.size+'|'+f.lastModified;
+  const isImg=f=>/^image\//.test(f.type)||/\.(jpe?g|png|webp|gif|bmp|heic|heif|tif|tiff|avif)$/i.test(f.name||'');
+  const render=()=>{
+    urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+    thumbs.innerHTML=files.map((f,i)=>{
+      const u=URL.createObjectURL(f);urls.push(u);
+      return '<div class="rc-thumb">'+(isImg(f)?'<img src="'+u+'" alt="">':'<span class="rc-thumb__file">📄</span>')
+        +'<button type="button" class="rc-thumb__x" data-i="'+i+'" title="移除这张">×</button>'
+        +'<span class="rc-thumb__n">'+esc(f.name)+'</span></div>';
+    }).join('');
+    hint.textContent=files.length?('已选 '+files.length+' 张 · '+(files.reduce((s,f)=>s+f.size,0)/1048576).toFixed(1)+' MB'):'';
+  };
+  const sync=()=>{const dt=new DataTransfer();files.forEach(f=>dt.items.add(f));fi.files=dt.files;render()};
+  const addFiles=list=>{
+    const have=new Set(files.map(fkey));let added=0;
+    [...list].forEach(f=>{if(isImg(f)&&!have.has(fkey(f))){files.push(f);have.add(fkey(f));added++}});
+    if(added)sync();
+  };
+  /* 关键：先读出 FileList 到数组、立刻清空原生 input（为下次选同一文件留通道），
+     再由 sync() 把累加后的完整列表整体写回 fi.files —— 顺序反了会把刚同步的文件又清掉，
+     导致缩略图在、但 genRecap 读 #recapFiles.files 为空、照片传不上去。 */
+  fi.onchange=()=>{const picked=[...fi.files];fi.value='';addFiles(picked)};
+  drop.onclick=()=>fi.click();
+  drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fi.click()}};
+  drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('is-over')});
+  drop.addEventListener('dragleave',()=>drop.classList.remove('is-over'));
+  drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('is-over');addFiles(e.dataTransfer.files)});
+  thumbs.onclick=e=>{const x=e.target.closest('.rc-thumb__x');if(!x)return;files.splice(Number(x.dataset.i),1);sync()};
   $('#recapGo').onclick=genRecap;
   $('#recapRetypeset').onclick=()=>window.clubRetypesetRecap&&window.clubRetypesetRecap({});
   if(window.__lastRecapAssetId)$('#recapRetypeset').style.display='';
