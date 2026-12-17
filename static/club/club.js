@@ -4948,7 +4948,7 @@ const HOME_TPL_META=[
   ['F','同伴组队','组队招募版式，正在组队的队伍与人数','home-tp-f.png'],
   ['G','极简报名','日期条 + 筛选器，按出发日期快速找活动','home-tp-g.png']];
 let homeTplCur='immersive';
-function tplPreviewUrl(file){return '/static/club/assets/'+file+'?v=20261214a';}
+function tplPreviewUrl(file){return '/static/club/assets/'+file+'?v=20261217a';}
 async function loadHomeTemplate(){
   const grid=$('#homeTplGrid'),tag=$('#homeTplTag');
   if(!grid)return;

@@ -153,7 +153,7 @@
     const heroHtml=slides.length
       ?heroCarousel('E',`<div class="magazine-title latin">WILD<span>WEEKEND</span></div>`+slides.map((s,i)=>heroSlideHtml(s,i,'E')).join(''),slides.length)
       :`<button type="button" class="hero hero-e" data-action="${hero?'detail':'all'}" data-value="${hero?hero.id:''}">${heroFallbackHtml('E')}<div class="magazine-title latin">WILD<span>WEEKEND</span></div></button>`;
-    return shell('E',`<header class="e-header"><div class="split"><h1 class="latin">FIELD NOTES</h1><b class="edition latin">VOL. 01</b></div><p>山野之间 / 户外生活志</p></header>${heroHtml}<div class="editorial-label">本期精选 / 01—02</div><div class="editorial-grid">${cards}</div>`);
+    return shell('E',`<header class="e-header"><div class="split"><h1 class="latin">FIELD NOTES</h1><b class="edition latin">VOL. 01</b></div><p>山野之间</p></header>${heroHtml}<div class="editorial-label">本期精选 / 01—02</div><div class="editorial-grid">${cards}</div>`);
   }
   function F(){
     const teams=state.teams.slice(0,2),imgs=[IMG.mountain,IMG.ferrata];
