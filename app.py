@@ -199,9 +199,12 @@ def change_own_password(request:Request,payload:dict=Body(...)):
     - 真实登录态：必须校验当前密码，防止会话被劫持后改密。
     - 内测免登录（CLUBOS_TEST_OPEN=1）：没有真实会话，允许直接设置密码，
       便于老板在启用登录门之前先把密码设好 —— 此时 demo 标识为 True。
-    改密后撤销该账号的其它 DB 会话；无状态签名 token 不受影响，当前使用不中断。
+    改密后：该账号此前签发的全部会话（DB 会话 + 无状态签名 token）一次性作废
+    —— 密码变了，旧令牌不该还能继续用（这正是「改密 = 踢掉所有已泄露会话」）。
+    为了不让改密者自己被踢下线，响应里回一个新的 token，前端替换掉旧的那个。
     """
-    from security_v025 import TEST_OPEN, test_open_identity, verify_password
+    from security_v025 import (TEST_OPEN, test_open_identity, verify_password,
+                               revoke_all_sessions, issue_stateless_token, _hash)
     ident,_=get_identity(request)
     demo=False
     if not ident and TEST_OPEN:
@@ -225,8 +228,21 @@ def change_own_password(request:Request,payload:dict=Body(...)):
             raise HTTPException(400,'当前密码不正确')
         if new==old:raise HTTPException(400,'新密码不能与当前密码相同')
         c.execute('UPDATE auth_accounts SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',(ph,acc['id']))
-        c.execute('UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=? AND revoked_at IS NULL',(acc['id'],))
-    return {'ok':True}
+    # 作废该账号全部旧会话（含无状态 token），再给当前设备发一张新的。
+    revoke_all_sessions(int(acc['id']))
+    fresh_token=fresh_csrf=None
+    if not demo:
+        import secrets as _secrets
+        fresh_csrf=_secrets.token_urlsafe(32)
+        with conn() as c:
+            epoch=int((row(c.execute('SELECT session_epoch FROM auth_accounts WHERE id=?',(acc['id'],))) or {}).get('session_epoch') or 0)
+            fresh_token=issue_stateless_token(int(acc['id']), int(__import__('time').time())+3600, fresh_csrf, epoch)
+            c.execute('INSERT INTO auth_sessions(token_hash,account_id,csrf_hash,expires_at) VALUES(?,?,?,?)',
+                      (_hash(fresh_token),acc['id'],_hash(fresh_csrf),int(__import__('time').time())+3600))
+    out={'ok':True}
+    if fresh_token:
+        out['token']=fresh_token; out['csrf']=fresh_csrf
+    return out
 
 class _RevalidateStatic(StaticFiles):
     """静态资源强制协商缓存：响应带 Cache-Control: no-cache，浏览器每次都带 ETag

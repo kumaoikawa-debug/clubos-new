@@ -120,6 +120,10 @@ def install_tables() -> None:
         _cols={r[1] for r in c.execute('PRAGMA table_info(auth_accounts)')}
         if 'display_name' not in _cols:c.execute("ALTER TABLE auth_accounts ADD COLUMN display_name TEXT")
         if 'staff_perms_json' not in _cols:c.execute("ALTER TABLE auth_accounts ADD COLUMN staff_perms_json TEXT")
+        # 2026-12-16 会话世代（session_epoch）：无状态签名 token 自包含、无法直接删除，
+        # 登出/改密要真正作废旧令牌，靠「账号当前世代号」与「token 内世代号」比对。
+        # 世代号一变，该账号此前签发的所有 token 一次性失效（含已落库与未落库的）。
+        if 'session_epoch' not in _cols:c.execute("ALTER TABLE auth_accounts ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0")
     # 2026-11-03 关闭内测免登录（CLUBOS_TEST_OPEN）后，总平台需一个管理员账户才能登录。
     # 幂等：只在「还没有任何 active 平台账户」时创建一次。账号/密码优先读环境变量，
     # 未配置时落默认值（≥14 位，满足 hash_password 要求）；部署后请尽快改密。
@@ -163,11 +167,15 @@ def _b64d(text: str) -> bytes:
     return __import__('base64').urlsafe_b64decode(text + '=' * (-len(text) % 4))
 
 
-def issue_stateless_token(account_id: int, expires_at: int, csrf: str) -> str:
+def issue_stateless_token(account_id: int, expires_at: int, csrf: str, epoch: int = 0) -> str:
     """签发自包含会话：身份编码进 token + HMAC 签名，不依赖服务端 session 表。
-    用于托管沙箱里 DB session 无法跨请求读取的兜底（见 get_identity）。"""
+    用于托管沙箱里 DB session 无法跨请求读取的兜底（见 get_identity）。
+
+    epoch —— 账号的会话世代号。登出/改密时把账号世代号 +1，此前签发的 token
+    里带的旧世代号就对不上，验签后会被拒（见 verify_stateless_token 的调用方）。
+    """
     payload = _b64e(json.dumps({'aid': int(account_id), 'exp': int(expires_at),
-                                'cs': _hash(csrf), 'v': 1}, separators=(',', ':')).encode())
+                                'cs': _hash(csrf), 'ep': int(epoch), 'v': 1}, separators=(',', ':')).encode())
     sig = _b64e(hmac.new(_signing_key(), payload.encode(), hashlib.sha256).digest())
     return payload + '.' + sig
 
@@ -233,13 +241,18 @@ def issue_session(request: Request, username: str, password: str) -> tuple[str, 
         passed = bool(account and verify_password(password,account['password_hash']))
         c.execute('INSERT INTO auth_login_attempts(username,ip_hash,succeeded,created_at) VALUES(?,?,?,?)', (username,ip_key,int(passed),now))
         if passed:
-            # One session per account in v0.25 to make session revocation predictable.
-            c.execute('UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=? AND revoked_at IS NULL',(account['id'],))
-            opaque = secrets.token_urlsafe(48); csrf = secrets.token_urlsafe(32)
-            c.execute('INSERT INTO auth_sessions(token_hash,account_id,csrf_hash,expires_at) VALUES(?,?,?,?)',(_hash(opaque),account['id'],_hash(csrf),now+3600))
-            # 无状态 token 兜底：托管网关会剥离 Cookie/Authorization 且 DB session 可能跨请求读不到，
-            # 因此签发自包含签名 token（身份+CSRF+过期编码进 token）。DB session 仍写入以兼容小程序/旧客户端。
-            token = issue_stateless_token(account['id'], now + 3600, csrf)
+            csrf = secrets.token_urlsafe(32)
+            epoch = int(account.get('session_epoch') or 0)
+            # 客户端拿到的就是无状态签名 token；落库时用**同一个 token** 的哈希。
+            # 旧实现存的是另一个从不外发的 opaque 值 → get_identity 查库永远查不到
+            # → 撤销逻辑事实上是死代码（登出、改密都杀不掉任何真实令牌）。
+            token = issue_stateless_token(account['id'], now + 3600, csrf, epoch)
+            c.execute('INSERT INTO auth_sessions(token_hash,account_id,csrf_hash,expires_at) VALUES(?,?,?,?)',
+                      (_hash(token),account['id'],_hash(csrf),now+3600))
+            # 注：不再在登录时踢掉该账号的其它会话。
+            # 「一个账号同时只有一处会话」会让「电脑网页登录 → 手机小程序掉线」，
+            # 而真实撤销能力已由会话世代（session_epoch）承担：改密 / 强制下线
+            # 一次性作废该账号全部历史令牌，比「只保留最新一个会话」更安全也更可用。
             result=(token,csrf,public_identity(account))
     # Raise only after the transaction has COMMITTED the failed attempt; otherwise the
     # context manager rolls it back and login throttling silently never takes effect.
@@ -337,40 +350,113 @@ def club_staff_allowed(identity,method,subpath:str)->bool:
     return False
 
 
+def _session_candidates(request: Request) -> list[tuple[str, str]]:
+    """收集请求里所有可能的会话载体，按优先级排好。
+
+    ★ 2026-12-16 修「登录 200 → 后续 401」根因：
+    旧实现只取第一个非空载体（Authorization → Cookie），一旦取到就完全不再看
+    X-ClubOS-Token / X-App-Session / ?sid=。而托管网关（CloudStudio Gateway）
+    会给每个请求注入一个平台级 Authorization 头 —— 于是前端（和未来小程序）
+    带的 X-ClubOS-Token 被彻底无视，登录接口返回 200，紧接着的业务请求全部 401。
+    历史两次修复（无状态 token、验签兼容多密钥）都只动了「令牌怎么签发/验签」，
+    从没碰「令牌怎么到达」这一层，所以症状一直不变。
+
+    现在改为：把所有载体都收上来逐个试，谁先验通过就用谁。
+
+    优先级：显式请求头优先于 Cookie。
+      · 显式头（X-ClubOS-Token / Bearer / X-App-Session）不可能被跨站攻击者
+        自动带上（自定义头会触发 CORS 预检，而预检是关的），因此天然免疫 CSRF；
+      · Cookie 会被浏览器自动携带，是 CSRF 面。所以让 Cookie 排在最后：
+        只有在没有别的可用凭证时才落到 Cookie，此时写操作仍按 mode=='cookie'
+        强制校验 X-ClubOS-CSRF 头（见 _authorize_shared）。
+    """
+    out: list[tuple[str, str]] = []
+
+    def add(mode: str, value: str | None) -> None:
+        value = (value or '').strip()
+        if value and all(value != v for _, v in out):
+            out.append((mode, value))
+
+    add('token-header', request.headers.get('x-clubos-token', ''))
+    bearer = request.headers.get('authorization', '')
+    if bearer.lower().startswith('bearer '):
+        add('bearer', bearer[7:])
+    add('token-neutral', request.headers.get('x-app-session', ''))
+    if hasattr(request, 'query_params'):
+        add('token-query', request.query_params.get('sid') or '')
+    add('cookie', request.cookies.get('clubos_session', ''))
+    return out
+
+
+def _identity_from_account(c, account: dict | None, mode: str) -> tuple[dict | None, str | None]:
+    """俱乐部/领队账号还要求所属俱乐部处于 active；否则身份作废。"""
+    if not account:
+        return None, None
+    if account.get('role') in ('club', 'leader'):
+        club = row(c.execute('SELECT status FROM clubs WHERE id=?', (account.get('club_id'),)))
+        if not club or club['status'] != 'active':
+            return None, None
+    return account, mode
+
+
 def get_identity(request: Request) -> tuple[dict | None, str | None]:
-    bearer = request.headers.get('authorization','')
-    token = bearer[7:].strip() if bearer.lower().startswith('bearer ') else request.cookies.get('clubos_session','')
-    mode = 'bearer' if bearer.lower().startswith('bearer ') else 'cookie'
-    # 网关（公开托管 *.app.workbuddy.host）会剥离 Cookie / Authorization 请求头，
-    # 导致浏览器会话无法跨请求保持（登录后立刻 401 被踢回登录页，表现为「闪退」）。
-    # 兼容多种可穿透网关的会话载体：X-ClubOS-Token、中性头 X-App-Session、查询参数 ?sid=。
-    if not token:
-        hdr = request.headers.get('x-clubos-token','').strip()
-        neu = request.headers.get('x-app-session','').strip()
-        q = (request.query_params.get('sid') or '').strip() if hasattr(request,'query_params') else ''
-        if hdr:
-            token = hdr; mode = 'token-header'
-        elif neu:
-            token = neu; mode = 'token-neutral'
-        elif q:
-            token = q; mode = 'token-query'
-    if not token: return None, None
+    """解析请求身份：任一载体验通即认，不被首个非空值抢占。
+
+    失败时把「每个载体为什么没通过」打进服务端日志（不返回给客户端，避免泄露）：
+    上一轮线上排查之所以反复猜错，就是因为只看到笼统的 401，看不到卡在哪一步。
+    日志只记载体名与失败原因，绝不记 token 值 / 账号 / 任何凭证材料。
+    """
+    candidates = _session_candidates(request)
+    if not candidates:
+        return None, None
+    now = int(time.time())
+    reasons: list[str] = []
     with conn() as c:
-        account = row(c.execute('''SELECT a.*,s.csrf_hash FROM auth_sessions s JOIN auth_accounts a ON a.id=s.account_id
-           WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active' ''',(_hash(token),int(time.time()))))
-        # 无状态签名 token 兜底：托管沙箱里 DB session 可能无法跨请求读取（网关剥离 Cookie、
-        # 会话落库异常）。验签通过后按 token 内的 account_id 重建身份，CSRF hash 也取自 token。
-        if not account:
+        for mode, token in candidates:
+            # 1) 落库的会话优先：可撤销、可过期。
+            session = row(c.execute('SELECT revoked_at,expires_at FROM auth_sessions WHERE token_hash=?', (_hash(token),)))
+            if session:
+                if session['revoked_at']:
+                    reasons.append(f'{mode}=db:revoked')
+                    continue
+                if int(session['expires_at']) <= now:
+                    reasons.append(f'{mode}=db:expired')
+                    continue
+                account = row(c.execute('''SELECT a.*,s.csrf_hash FROM auth_sessions s JOIN auth_accounts a ON a.id=s.account_id
+                   WHERE s.token_hash=? AND a.status='active' ''', (_hash(token),)))
+                if account:
+                    ident = _identity_from_account(c, account, mode)
+                    if ident[0]:
+                        return ident
+                    reasons.append(f'{mode}=club:inactive')
+                    continue
+                reasons.append(f'{mode}=db:no_account')
+                continue
+            # 2) 无状态签名 token 兜底：托管沙箱里 DB session 可能读不到；
+            #    验签通过后按 token 内的 account_id 重建身份，CSRF hash 也取自 token。
             st = verify_stateless_token(token)
-            if st:
-                acct = row(c.execute('SELECT * FROM auth_accounts WHERE id=? AND status="active"', (int(st['aid']),)))
-                if acct:
-                    account = dict(acct)
-                    account['csrf_hash'] = st.get('cs')
-        if account and account['role'] in ('club','leader'):
-            club = row(c.execute('SELECT status FROM clubs WHERE id=?',(account['club_id'],)))
-            if not club or club['status']!='active': return None, None
-    return (account,mode) if account else (None,None)
+            if not st:
+                reasons.append(f'{mode}=stateless:bad_sig')
+                continue
+            acct = row(c.execute('SELECT * FROM auth_accounts WHERE id=? AND status="active"', (int(st['aid']),)))
+            if not acct:
+                reasons.append(f'{mode}=stateless:no_account')
+                continue
+            # 会话世代比对：账号世代号已变（登出/改密/强制下线）→ 旧 token 作废。
+            if int(st.get('ep', 0)) != int(acct.get('session_epoch') or 0):
+                reasons.append(f'{mode}=stateless:epoch')
+                continue
+            account = dict(acct)
+            account['csrf_hash'] = st.get('cs')
+            ident = _identity_from_account(c, account, mode)
+            if ident[0]:
+                return ident
+            reasons.append(f'{mode}=club:inactive')
+    try:
+        print(f"[auth] 鉴权失败 path={request.url.path} carriers={len(candidates)} reasons=[{'; '.join(reasons)}]", flush=True)
+    except Exception:
+        pass
+    return None, None
 
 
 def test_open_identity(role: str = 'club', club_id: int = 1) -> dict | None:
@@ -389,10 +475,28 @@ def test_open_identity(role: str = 'club', club_id: int = 1) -> dict | None:
 
 
 def revoke_session(request: Request) -> None:
-    bearer = request.headers.get('authorization','')
-    token = bearer[7:].strip() if bearer.lower().startswith('bearer ') else request.cookies.get('clubos_session','')
-    if token:
-        with conn() as c: c.execute('UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=?',(_hash(token),))
+    """登出：作废本请求里出现的所有会话凭证（同一浏览器可能同时带 Cookie 与头）。"""
+    candidates = _session_candidates(request)
+    if not candidates:
+        return
+    with conn() as c:
+        for _mode, token in candidates:
+            c.execute('UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=? AND revoked_at IS NULL',
+                      (_hash(token),))
+
+
+def revoke_all_sessions(account_id: int) -> None:
+    """强制下线 / 改密：作废该账号名下的全部会话（含无状态 token）。
+
+    手段是「会话世代 +1」：token 里带着签发时的世代号，账号世代号一变，
+    该账号此前签发的所有 token 在验签后即被判失效 —— 无状态 token 自包含、
+    没法直接删除，也能被一次性作废。
+    """
+    with conn() as c:
+        c.execute('UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=? AND revoked_at IS NULL',
+                  (account_id,))
+        c.execute('UPDATE auth_accounts SET session_epoch=COALESCE(session_epoch,0)+1,updated_at=CURRENT_TIMESTAMP WHERE id=?',
+                  (account_id,))
 
 
 def public_rate_limit(request: Request, action: str, max_attempts: int, seconds: int) -> None:
@@ -579,12 +683,18 @@ async def _authorize_shared(request: Request, strict: bool) -> dict | None:
         return identity
     identity, mode = get_identity(request)
     if not identity: _forbidden('authentication required',401)
-    if strict and mode == 'cookie' and method not in ('GET','HEAD'):
-        csrf = request.headers.get('x-clubos-csrf','')
-        if not csrf or not hmac.compare_digest(_hash(csrf),identity['csrf_hash']): _forbidden('CSRF validation failed')
-        origin = request.headers.get('origin')
-        if origin and origin.rstrip('/')!=os.getenv('CLUBOS_PUBLIC_BASE_URL','').rstrip('/'):
-            _forbidden('untrusted origin')
+    if strict and method not in ('GET','HEAD'):
+        # 浏览器会自动带上 clubos_session Cookie —— 只要请求里带着这个 Cookie，
+        # 就必须同时带 X-ClubOS-CSRF，证明是页面内的主动操作（经典 CSRF 防线）。
+        # 旧规则只在「Cookie 恰好是被认定的那个载体」时才校验，而托管网关会为每个
+        # 请求注入 Authorization 头，导致同一浏览器有时被认成 cookie 模式、有时不是，
+        # 校验时有时无。改成「带着 Cookie 就校验」——规则确定，且与认证用哪个载体无关。
+        if request.cookies.get('clubos_session') or mode == 'cookie':
+            csrf = request.headers.get('x-clubos-csrf','')
+            if not csrf or not hmac.compare_digest(_hash(csrf),identity['csrf_hash']): _forbidden('CSRF validation failed')
+            origin = request.headers.get('origin')
+            if origin and origin.rstrip('/')!=os.getenv('CLUBOS_PUBLIC_BASE_URL','').rstrip('/'):
+                _forbidden('untrusted origin')
     role = identity['role']
     # 自助改密：已登录的任意角色（club/leader/platform/member）都允许改自己的密码。
     # 端点内部只作用于 get_identity() 解析出的当前账号 ID，不信任请求体里的身份字段。

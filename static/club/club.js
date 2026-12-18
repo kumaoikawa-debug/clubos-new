@@ -4693,10 +4693,13 @@ async function saveOwnPassword(){
   if(nw!==nw2){toast('两次输入的新密码不一致');return}
   if(nw===old){toast('新密码不能与当前密码相同');return}
   try{
-    await api('/api/auth/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oldPassword:old,newPassword:nw})});
+    const r=await api('/api/auth/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oldPassword:old,newPassword:nw})});
+    /* 改密会作废该账号全部旧会话（含无状态 token），服务端同时回一张新 token，
+       这里替换掉本地那份，改密者自己不会被踢下线，其它设备则需要重新登录。 */
+    if(r&&r.token){try{localStorage.setItem('clubos_token',r.token)}catch(e){}}
     ['#pwdOld','#pwdNew','#pwdNew2'].forEach(s=>{const el=$(s);if(el)el.value=''});
     if(tip)tip.textContent='已修改 ✓';
-    toast('密码已修改，请用新密码重新登录');
+    toast('密码已修改，其它设备需重新登录');
   }catch(e){showAlert({title:'修改失败',message:e.message||'请确认当前密码是否正确'})}
 }
 async function uploadClubLogo(input){
