@@ -191,7 +191,16 @@ def main():
     R.check('B6 ★ X-ClubOS-Token 载体生效（修复前 401）', st == 200, f'got {st}')
 
     st, _ = request(probe, {'Authorization': 'Bearer ' + tok})
-    R.check('B7 Bearer 载体生效', st == 200, f'got {st}')
+    if has_gateway:
+        # 托管网关会**覆盖**客户端的 Authorization 头（自己注入平台级凭证），
+        # 所以 Bearer 通道在网关上根本到不了后端 —— 这不是后端 bug。
+        # 判定实验（同一张离线签发、经验证有效的令牌）：
+        #   X-ClubOS-Token → 200；X-App-Session → 200；Authorization → 401。
+        # 本地无网关实例上 Bearer 是通的，故此处降级为 INFO 并说明。
+        R.note('B7 Bearer 载体（网关上被覆盖，属预期限制）', f'got {st} —— 经网关时 Authorization 头被替换；'
+              '对外 API 请用 X-ClubOS-Token')
+    else:
+        R.check('B7 Bearer 载体生效', st == 200, f'got {st}')
 
     st, _ = request(probe, {'Authorization': GATEWAY, 'X-ClubOS-Token': tok})
     R.check('B8 ★ 网关注入垃圾 Authorization 不再屏蔽令牌载体', st == 200, f'got {st}')
