@@ -397,7 +397,7 @@ def home():
     # no-cache 协商缓存：官网改版后立刻生效，不必 bump 版本号。
     return FileResponse(STATIC/'site'/'index.html', headers={'Cache-Control':'no-cache'})
 @app.get('/api/health')
-def health(): return {'ok':True,'product':'ClubOS NEW','version':'0.25-production-hardening'}
+def health(): return {'ok':True,'product':'ClubOS NEW','version':'0.25.1-auth-fix'}
 
 @app.get('/api/commerce/status')
 def get_commerce_status():
